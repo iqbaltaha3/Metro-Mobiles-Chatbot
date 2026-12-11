@@ -32,6 +32,9 @@ class VisitFormTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
+        companies = patch("llm.get_available_companies", return_value=["SAMSUNG MOBILE"])
+        companies.start()
+        self.addCleanup(companies.stop)
         settings = patch.multiple(config, NEW_CUSTOMERS_DIR=Path(self.directory.name) / "customers",
                                   AGENT_STATE_FILE=Path(self.directory.name) / "state.json")
         settings.start()

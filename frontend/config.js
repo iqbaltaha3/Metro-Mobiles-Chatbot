@@ -1,2 +1,2 @@
-// Set this to the deployed backend URL when serving the frontend separately.
-window.METRO_API_BASE_URL = "";
+// Backend API; the frontend is served locally. No API keys belong in this file.
+window.METRO_API_BASE_URL = "https://metro-mobile-api-915050457198.asia-south1.run.app";

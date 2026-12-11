@@ -47,5 +47,4 @@ jobs:
       - name: Verify storage and catalog
         run: |
           URL=$(gcloud run services describe metro-mobile-api --project=inspired-answer-453914-e8 --region=asia-south1 --format='value(status.url)')
-          TOKEN=$(gcloud auth print-identity-token)
-          curl --fail --retry 5 --retry-delay 10 -H "Authorization: Bearer $TOKEN" "$URL/api/ready"
+          curl --fail --retry 5 --retry-delay 10 "$URL/api/ready"

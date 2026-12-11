@@ -288,6 +288,9 @@ python -m unittest test_agent_memory -v
 ## GCP production backend
 
 Project: `inspired-answer-453914-e8`; region: `asia-south1`.
+Backend URL: https://metro-mobile-api-915050457198.asia-south1.run.app
+
+`frontend/config.js` is already configured for this backend.
 The `Deploy backend to Cloud Run` GitHub Actions workflow tests, builds and deploys
 on every push to `main`. It uses GitHub OIDC / Workload Identity Federation, with
 no service account key stored in GitHub. Federation is restricted to this repository

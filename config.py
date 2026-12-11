@@ -1,0 +1,86 @@
+"""Edit these settings, then run: python 01-catalog_update.py"""
+
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+
+# Vertex AI uses this signed-in gcloud account, not an API key.
+GCP_ACCOUNT = "sparrowthatisgolden@gmail.com"
+GCP_PROJECT = "inspired-answer-453914-e8"
+GCP_LOCATION = "global"
+GCLOUD_COMMAND = "gcloud"
+MODEL = "gemini-3.5-flash-lite"
+INPUT_FILE = BASE_DIR / "catalog.txt"
+OUTPUT_FILE = BASE_DIR / "output" / "catalog"  # Without .csv.
+COMPANY_OUTPUT_DIR = OUTPUT_FILE.parent / "companies"
+TIMEOUT = 900  # Seconds.
+MAX_OUTPUT_TOKENS = 16384
+
+# Web chatbot settings (python -m backend).
+CHAT_MODEL = MODEL
+CHAT_CATALOG_FILE = Path(str(OUTPUT_FILE) + ".csv")
+CHAT_MAX_OUTPUT_TOKENS = 16384  # Enough space to include all filtered options.
+CHAT_MAX_CATALOG_CALLS = 2  # Company/full catalog context fetches per question.
+AGENT_STATE_FILE = OUTPUT_FILE.parent / "agent_state.json"
+CHAT_HISTORY_TURNS = 6  # Recent turns sent to the model; full history is saved in JSON.
+CHAT_RECURSION_LIMIT = 20
+CHAT_COMPANY_ALIASES = {
+    "redmi": "XIAOMI(REDMI)",
+    "xiaomi": "XIAOMI(REDMI)",
+    "motorola": "Moto",
+    "nothing": "Notting",  # Current company spelling in the supplied catalog.
+}
+
+# Store visit lead form. This records interest, not a stock reservation.
+STORE_VISIT_DELAY_MINUTES = 90
+STORE_TIMEZONE = "Asia/Kolkata"
+NEW_CUSTOMERS_DIR = OUTPUT_FILE.parent / "new_customers"
+
+# Web app: python -m backend. Run one server worker with the JSON memory store.
+WEB_HOST = "127.0.0.1"
+WEB_PORT = 8000
+WEB_FORM_TIMEOUT = 600  # Seconds allowed to complete the browser visit form.
+WEB_MAX_MESSAGE_CHARS = 8000
+
+# Online comparisons: add TAVILY_API_KEY to .env.
+CHAT_MAX_TOOL_CALLS = 2  # Maximum phone variants searched for one question.
+INTERNET_TIMEOUT = 30
+INTERNET_MAX_RESULTS = 3  # Per retailer.
+INTERNET_MAX_PAGES = 2  # Pages fetched per retailer after searching.
+INTERNET_MAX_CONTENT_CHARS = 7000  # Per page passed back to the model.
+
+# Inclusive upper price limit, discount percentage. Each band starts above
+# the previous limit: 1–10,000 = 2%, 10,001–20,000 = 3%, ... 190,001–200,000 = 21%.
+DISCOUNT_BANDS = [
+    (10_000, 2),
+    (20_000, 3),
+    (30_000, 4),
+    (40_000, 5),
+    (50_000, 6),
+    (60_000, 7),
+    (70_000, 8),
+    (80_000, 9),
+    (90_000, 10),
+    (100_000, 11),
+    (110_000, 12),
+    (120_000, 13),
+    (130_000, 14),
+    (140_000, 15),
+    (150_000, 16),
+    (160_000, 17),
+    (170_000, 18),
+    (180_000, 19),
+    (190_000, 20),
+    (200_000, 21),
+]
+# Prices outside the configured bands receive this percentage (0 = unchanged).
+DEFAULT_DISCOUNT_PERCENT = 0
+
+# Categories use the original price, with inclusive upper limits.
+# Each band starts above the previous limit; edit limits and names as needed.
+PRICE_CATEGORY_BANDS = [
+    (20_000, "Budget Friendly"),
+    (40_000, "Mid Range"),
+    (80_000, "Premium"),
+]
+DEFAULT_PRICE_CATEGORY = "Luxury"  # Above the final limit. Unknown prices stay blank.

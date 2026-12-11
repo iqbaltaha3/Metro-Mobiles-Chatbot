@@ -1,0 +1,7 @@
+# Catalog update uses the standard library; internet tools load .env with dotenv.
+python-dotenv>=1.0,<2
+langgraph>=1.0,<2
+langchain-core>=1.0,<2
+pydantic>=2,<3
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1

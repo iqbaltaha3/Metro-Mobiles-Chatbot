@@ -1,4 +1,4 @@
-name: Deploy backend to Cloud Run
+name: Deploy Metro Mobiles services
 on:
   push:
     branches: [main]
@@ -28,12 +28,18 @@ jobs:
           service_account: metro-mobile-deploy@inspired-answer-453914-e8.iam.gserviceaccount.com
           project_id: inspired-answer-453914-e8
       - uses: google-github-actions/setup-gcloud@v3
-      - name: Build and push backend
+      - name: Build and push services
         run: |
           gcloud auth configure-docker asia-south1-docker.pkg.dev --quiet
           IMAGE="asia-south1-docker.pkg.dev/inspired-answer-453914-e8/metro-mobile/backend:${GITHUB_SHA}"
           docker build --tag "$IMAGE" .
           docker push "$IMAGE"
+          WEB="asia-south1-docker.pkg.dev/inspired-answer-453914-e8/metro-mobile/customer-web:${GITHUB_SHA}"
+          docker build --file Dockerfile.frontend --tag "$WEB" .
+          docker push "$WEB"
+          ADMIN="asia-south1-docker.pkg.dev/inspired-answer-453914-e8/metro-mobile/admin:${GITHUB_SHA}"
+          docker build --file Dockerfile.admin --tag "$ADMIN" .
+          docker push "$ADMIN"
       - name: Deploy
         run: |
           gcloud run deploy metro-mobile-api \
@@ -44,7 +50,23 @@ jobs:
             --set-secrets=TAVILY_API_KEY=metro-mobile-tavily-key:latest \
             --port=8080 --memory=1Gi --cpu=1 --concurrency=8 \
             --min-instances=0 --max-instances=3 --timeout=300 --quiet
+          gcloud run deploy metro-mobile-web \
+            --project=inspired-answer-453914-e8 --region=asia-south1 \
+            --image="asia-south1-docker.pkg.dev/inspired-answer-453914-e8/metro-mobile/customer-web:${GITHUB_SHA}" \
+            --service-account=metro-mobile-web@inspired-answer-453914-e8.iam.gserviceaccount.com \
+            --port=8080 --memory=256Mi --cpu=1 --concurrency=80 \
+            --min-instances=0 --max-instances=3 --timeout=60 --quiet
+          gcloud run deploy metro-mobile-admin \
+            --project=inspired-answer-453914-e8 --region=asia-south1 \
+            --image="asia-south1-docker.pkg.dev/inspired-answer-453914-e8/metro-mobile/admin:${GITHUB_SHA}" \
+            --service-account=metro-mobile-admin@inspired-answer-453914-e8.iam.gserviceaccount.com \
+            --env-vars-file=deploy/admin.env.yaml \
+            --set-secrets=ADMIN_USERNAME=metro-mobile-admin-id:latest,ADMIN_PASSWORD_HASH=metro-mobile-admin-password-hash:latest \
+            --port=8080 --memory=1Gi --cpu=1 --concurrency=4 \
+            --min-instances=0 --max-instances=2 --timeout=300 --quiet
       - name: Verify storage and catalog
         run: |
           URL=$(gcloud run services describe metro-mobile-api --project=inspired-answer-453914-e8 --region=asia-south1 --format='value(status.url)')
           curl --fail --retry 5 --retry-delay 10 "$URL/api/ready"
+          curl --fail --retry 12 --retry-all-errors --retry-delay 5 https://metro-mobile-web-915050457198.asia-south1.run.app/api/health
+          curl --fail --retry 12 --retry-all-errors --retry-delay 5 https://metro-mobile-admin-915050457198.asia-south1.run.app/api/health

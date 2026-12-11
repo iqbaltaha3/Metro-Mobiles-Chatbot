@@ -320,7 +320,8 @@ The publisher authenticates with the configured gcloud account. It uploads only
 Cloud instances refresh within 30 seconds. It never uploads local customer files.
 No existing customer data was migrated.
 
-The frontend remains local. Set `frontend/config.js` to the backend URL, then run:
+The customer frontend is also deployed independently. For local development,
+`frontend/config.js` already points to the backend; run:
 
 ```sh
 python -m http.server 8000 --directory frontend
@@ -388,11 +389,32 @@ invalidate old sessions. To change the owner ID/password, set `ADMIN_USERNAME` a
 
 `Dockerfile.admin` is a separate deployment image for the owner application. The
 existing customer deployment continues using `Dockerfile`; it does not serve the
-owner frontend. The admin service has not been published to Cloud Run. When deploying
-it separately, inject the username/hash through Secret Manager, use HTTPS, and give
-its own service account write access to this database and catalog bucket plus
-Vertex AI inference access. Customer runtime credentials need only their existing
+owner frontend. The admin service is deployed separately to Cloud Run. Its username and password
+hash are injected from Secret Manager. Its dedicated service account has write
+access to this database and catalog bucket plus Vertex AI inference access. Customer runtime credentials need only their existing
 read permissions for catalogs and Firestore access for session/visit persistence.
 
 The store address/hours editor and background extraction job are not part of this
 first release. Run `python -m unittest discover -v` for the owner and agent checks.
+
+## Hosted frontends
+
+- Customer chat: https://metro-mobile-web-915050457198.asia-south1.run.app
+- Owner login: https://metro-mobile-admin-915050457198.asia-south1.run.app/showmemore
+- Shared agent API: https://metro-mobile-api-915050457198.asia-south1.run.app
+
+The main-branch GitHub workflow now tests, builds and deploys all three services.
+`Dockerfile.frontend` contains only the customer web assets and a small static server.
+The customer frontend identity has no project data permissions. `Dockerfile.admin`
+contains the separate owner application. `Dockerfile` remains the agent API image.
+
+Owner login values are supplied through Secret Manager secrets
+`metro-mobile-admin-id` and `metro-mobile-admin-password-hash`. The raw password
+is not stored in GCP or GitHub. To rotate the login, update those secret versions
+and redeploy the owner service so every instance loads the new values. Updating
+only the local credential note does not change a deployed login.
+
+The backend CORS configuration allows both hosted customer frontend addresses and
+the existing localhost origins. The owner frontend uses same-origin protected APIs,
+so its login cookie does not depend on third-party cookie support. It continues to
+work independently if the customer frontend is replaced with a WhatsApp adapter.

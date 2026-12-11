@@ -191,12 +191,13 @@ $('#login-form').addEventListener('submit', async event => {
 });
 $('#logout').addEventListener('click', () => action($('#logout'), async () => { await api('/logout', {method: 'POST'}); signInScreen(); }));
 document.querySelectorAll('.nav-button').forEach(button => button.addEventListener('click', () => view(button.dataset.view)));
-$('#upload-form').addEventListener('submit', event => {
+$('#catalog-form').addEventListener('submit', event => {
   event.preventDefault(); action(event.submitter, async () => {
-    const file = $('#catalog-file').files[0];
-    if (!file || file.size > 2000000 || !/\.(csv|txt)$/i.test(file.name)) throw new Error('Choose a CSV or TXT file up to 2 MB.');
-    showNotice(file.name.toLowerCase().endsWith('.txt') ? 'Extracting your catalog. This may take a minute. Keep this page open.' : 'Validating your catalog…');
-    showDraft(await api('/catalog/preview', {method: 'POST', body: JSON.stringify({kind: /\.csv$/i.test(file.name) ? 'csv' : 'text', content: await file.text()})}));
+    const content = $('#catalog-text').value.trim();
+    if (!content) throw new Error('Paste your catalog before creating a preview.');
+    if (new TextEncoder().encode(content).length > 2000000) throw new Error('Your pasted catalog is too large. Please keep it under 2 MB.');
+    showNotice('Preparing your catalog preview. This may take a minute. Keep this page open.');
+    showDraft(await api('/catalog/preview', {method: 'POST', body: JSON.stringify({kind: 'text', content})}));
     showNotice('Preview ready. The active catalog has not changed.');
   });
 });

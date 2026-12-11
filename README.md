@@ -361,8 +361,8 @@ secure owner session are supplied by the separate owner server.
 
 Owner features:
 
-- Upload CSV (including existing generated CSVs) or TXT up to 2 MB.
-  TXT extraction uses Vertex AI and may take a minute. Keep the page open;
+- Paste catalog text directly into the owner panel (up to 2 MB).
+  Text extraction uses Vertex AI and may take a minute. Keep the page open;
   extraction is currently a synchronous request, not a durable background job.
 - Review every extracted row, search and browse the preview, then explicitly
   publish. Previewing never replaces the active catalog. Invalid/stale drafts

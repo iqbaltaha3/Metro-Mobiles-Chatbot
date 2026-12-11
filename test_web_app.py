@@ -1,141 +1,94 @@
-"""Browser/API transport regressions, using the real agent with simulated inference."""
-
+"""REST transport regressions with real agent tools and simulated inference."""
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-
 from fastapi.testclient import TestClient
-
 import config
 import llm
 from agent_state import load_state
-from backend.app import app, sessions
-
+from backend.app import app
 
 class WebAppTests(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        base = Path(self.directory.name)
-        settings = patch.multiple(config, BASE_DIR=base, AGENT_STATE_FILE=base / "state.json",
-                                  NEW_CUSTOMERS_DIR=base / "customers", WEB_FORM_TIMEOUT=3)
-        settings.start()
-        self.addCleanup(settings.stop)
-        sessions.clear()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        base = Path(directory.name)
+        settings = patch.multiple(config, DATA_STORE="local", BASE_DIR=base,
+            AGENT_STATE_FILE=base / "state.json", NEW_CUSTOMERS_DIR=base / "customers")
+        settings.start(); self.addCleanup(settings.stop)
+        token = patch.object(llm, "get_access_token", return_value="test-token")
+        token.start(); self.addCleanup(token.stop)
+        companies = patch("llm.get_available_companies", return_value=["SAMSUNG MOBILE"])
+        companies.start(); self.addCleanup(companies.stop)
+        self.client = TestClient(app)
+        self.client.get("/api/session")
 
-    def until(self, socket, event_type):
-        for _ in range(30):
-            event = socket.receive_json()
-            if event["type"] == event_type:
-                return event
-        self.fail(f"No {event_type} event")
+    def form_model(self, payload, token):
+        return {"role": "model", "parts": [{"functionCall": {"name": "collect_visit_form",
+            "args": {"company": "Samsung", "model": "F70e", "language": "english"}}}]}
 
-    def test_chat_memory_isolated_and_reset(self):
-        def model(payload, token):
-            return {"role": "model", "parts": [{"text": "I can help you find a phone."}]}
+    def request_form(self, message="main intersted hoon"):
+        with patch.object(llm, "_generate", side_effect=self.form_model):
+            response = self.client.post("/api/chat", json={"message": message})
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["visit_form"]
 
-        with patch.object(llm, "get_access_token", return_value="test-token"), \
-                patch.object(llm, "_generate", side_effect=model), TestClient(app) as client:
-            first = client.get("/api/session")
-            self.assertEqual(first.status_code, 200)
-            self.assertIn("httponly", first.headers["set-cookie"].lower())
-            with client.websocket_connect("/api/chat", headers={"origin": "http://testserver"}) as socket:
-                self.until(socket, "ready")
-                socket.send_json({"type": "chat", "message": "Hello"})
-                self.assertIn("phone", self.until(socket, "assistant")["text"])
-                self.until(socket, "ready")
-            history = client.get("/api/session").json()["messages"]
-            self.assertEqual([item["role"] for item in history], ["user", "assistant"])
-            with TestClient(app) as other:
-                self.assertEqual(other.get("/api/session").json()["messages"], [])
-                self.assertNotEqual(other.cookies.get("metro_session"), client.cookies.get("metro_session"))
-            self.assertEqual(client.post("/api/session/reset").status_code, 200)
-            self.assertEqual(client.get("/api/session").json()["messages"], [])
-            self.assertEqual(client.get("/static/app.js").status_code, 200)
-            self.assertEqual(client.get("/.env").status_code, 404)
-            self.assertEqual(client.get("/output/agent_state.json").status_code, 404)
+    def test_chat_isolation_reset_and_header_session(self):
+        with patch.object(llm, "_generate", return_value={"role": "model", "parts": [{"text": "I can help you find a phone."}]}):
+            response = self.client.post("/api/chat", json={"message": "Hello"})
+        self.assertEqual(response.status_code, 200)
+        original = self.client.get("/api/session").json()
+        self.assertEqual(len(original["messages"]), 2)
+        with TestClient(app) as other:
+            self.assertEqual(other.get("/api/session").json()["messages"], [])
+            restored = other.get("/api/session", headers={"X-Metro-Session": original["session_token"]}).json()
+            self.assertEqual(restored["messages"], original["messages"])
+        self.assertEqual(self.client.post("/api/session/reset").status_code, 200)
+        self.assertEqual(self.client.get("/api/session").json()["messages"], [])
+        self.assertEqual(self.client.get("/.env").status_code, 404)
+        self.assertEqual(self.client.get("/output/agent_state.json").status_code, 404)
 
-    def test_hinglish_form_schedules_visit_without_audio(self):
-        def model(payload, token):
-            last = payload["contents"][-1]
-            if any("functionResponse" in part for part in last.get("parts", [])):
-                return {"role": "model", "parts": [{"text": "Aapki visit schedule ho gayi hai."}]}
-            return {"role": "model", "parts": [{"functionCall": {
-                "name": "collect_visit_form", "args": {"company": "Samsung", "model": "F70e", "language": "english"},
-            }}]}
+    def test_durable_hinglish_form_and_idempotency(self):
+        form = self.request_form()
+        self.assertEqual(form["language"], "hinglish")
+        session = self.client.get("/api/session").json()
+        with TestClient(app) as reconnect:
+            headers = {"X-Metro-Session": session["session_token"], "Origin": "http://localhost:8000"}
+            self.assertEqual(reconnect.get("/api/session", headers=headers).json()["visit_form"], form)
+            body = {"request_id": form["request_id"], "consent": True, "name": "Test Customer", "address": "PRIVATE WEB ADDRESS"}
+            with patch.object(llm, "_generate") as inference:
+                first = reconnect.post("/api/visits", headers=headers, json=body)
+                second = reconnect.post("/api/visits", headers=headers, json=body)
+                inference.assert_not_called()
+            self.assertEqual(first.status_code, 200, first.text)
+            self.assertEqual(first.json(), second.json())
+            self.assertTrue(first.json()["form_saved"])
+            self.assertEqual(first.json()["language"], "hinglish")
+        state = load_state(config.AGENT_STATE_FILE, session["session_token"])
+        self.assertNotIn("PRIVATE WEB ADDRESS", json.dumps(state))
+        records = list(config.NEW_CUSTOMERS_DIR.glob("*.json"))
+        self.assertEqual(len(records), 1)
+        self.assertEqual(json.loads(records[0].read_text())["address"], "PRIVATE WEB ADDRESS")
+        self.assertIsNone(self.client.get("/api/session").json()["visit_form"])
 
-        with patch.object(llm, "get_access_token", return_value="test-token"), \
-                patch.object(llm, "_generate", side_effect=model), \
-                patch("urllib.request.urlopen") as network, TestClient(app) as client:
-            client.get("/api/session")
-            with client.websocket_connect("/api/chat", headers={"origin": "http://testserver"}) as socket:
-                self.until(socket, "ready")
-                socket.send_json({"type": "chat", "message": "main intersted hoon"})
-                form = self.until(socket, "visit_form")
-                self.assertEqual(form["language"], "hinglish")
-                self.assertEqual(client.post("/api/session/reset").status_code, 409)
-                socket.send_json({"type": "visit_form_response", "request_id": form["request_id"],
-                                  "consent": True, "name": "Test Customer", "address": "PRIVATE WEB ADDRESS"})
-                scheduled = self.until(socket, "visit_scheduled")
-                self.assertEqual(scheduled["language"], "hinglish")
-                self.until(socket, "assistant")
-                self.until(socket, "ready")
-            network.assert_not_called()
-            self.assertEqual(client.get("/api/audio/" + "a" * 32 + "_english.wav").status_code, 404)
-            self.assertNotIn("voice_notes", client.get("/api/session").json())
-            state = load_state(config.AGENT_STATE_FILE, client.cookies.get("metro_session"))
-            self.assertNotIn("PRIVATE WEB ADDRESS", json.dumps(state))
-            customer = json.loads(next(config.NEW_CUSTOMERS_DIR.glob("*.json")).read_text())
-            self.assertEqual(customer["address"], "PRIVATE WEB ADDRESS")
-            self.assertEqual(customer["status"], "visit_scheduled")
-            client.post("/api/session/reset")
+    def test_decline_and_invalid_form(self):
+        form = self.request_form("I want Samsung F70e")
+        invalid = self.client.post("/api/visits", json={"request_id": "0" * 32, "consent": False})
+        self.assertEqual(invalid.status_code, 410)
+        empty = self.client.post("/api/visits", json={"request_id": form["request_id"], "consent": True})
+        self.assertEqual(empty.status_code, 422)
+        response = self.client.post("/api/visits", json={"request_id": form["request_id"], "consent": False})
+        self.assertFalse(response.json()["form_saved"])
+        self.assertFalse(config.NEW_CUSTOMERS_DIR.exists())
 
-    def test_cancelled_form_does_not_save_customer(self):
-        def model(payload, token):
-            if any("functionResponse" in part for part in payload["contents"][-1].get("parts", [])):
-                return {"role": "model", "parts": [{"text": "You can still visit the store."}]}
-            return {"role": "model", "parts": [{"functionCall": {
-                "name": "collect_visit_form", "args": {"company": "Samsung", "model": "F70e"},
-            }}]}
-
-        with patch.object(llm, "get_access_token", return_value="token"), \
-                patch.object(llm, "_generate", side_effect=model), TestClient(app) as client:
-            client.get("/api/session")
-            with client.websocket_connect("/api/chat", headers={"origin": "http://testserver"}) as socket:
-                self.until(socket, "ready")
-                socket.send_json({"type": "chat", "message": "I want to buy Samsung F70e"})
-                form = self.until(socket, "visit_form")
-                socket.send_json({"type": "visit_form_response", "request_id": form["request_id"], "consent": False})
-                self.until(socket, "assistant")
-                self.until(socket, "ready")
-            self.assertFalse(config.NEW_CUSTOMERS_DIR.exists())
-
-    def test_pending_form_survives_browser_reconnection(self):
-        def model(payload, token):
-            if any("functionResponse" in part for part in payload["contents"][-1].get("parts", [])):
-                return {"role": "model", "parts": [{"text": "You can still visit."}]}
-            return {"role": "model", "parts": [{"functionCall": {
-                "name": "collect_visit_form", "args": {"company": "Samsung", "model": "F70e"},
-            }}]}
-
-        with patch.object(llm, "get_access_token", return_value="token"), \
-                patch.object(llm, "_generate", side_effect=model), TestClient(app) as client:
-            client.get("/api/session")
-            with client.websocket_connect("/api/chat", headers={"origin": "http://testserver"}) as socket:
-                self.until(socket, "ready")
-                socket.send_json({"type": "chat", "message": "Schedule my visit for Samsung F70e"})
-                first = self.until(socket, "visit_form")
-            with client.websocket_connect("/api/chat", headers={"origin": "http://testserver"}) as socket:
-                self.assertTrue(self.until(socket, "ready")["busy"])
-                restored = self.until(socket, "visit_form")
-                self.assertEqual(restored["request_id"], first["request_id"])
-                socket.send_json({"type": "visit_form_response", "request_id": restored["request_id"], "consent": False})
-                self.until(socket, "assistant")
-                self.until(socket, "ready")
-            self.assertFalse(config.NEW_CUSTOMERS_DIR.exists())
-
+    def test_origin_policy_and_private_routes(self):
+        response = self.client.options("/api/chat", headers={"Origin": "http://localhost:8000", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "X-Metro-Session,Content-Type"})
+        self.assertEqual(response.headers["access-control-allow-origin"], "http://localhost:8000")
+        denied = self.client.post("/api/chat", headers={"Origin": "https://example.invalid"}, json={"message": "hello"})
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(self.client.get("/api/audio/anything.wav").status_code, 404)
 
 if __name__ == "__main__":
     unittest.main()

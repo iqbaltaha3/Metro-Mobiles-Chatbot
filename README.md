@@ -30,29 +30,29 @@ Project layout:
 
 | Location | Purpose |
 | --- | --- |
-| `backend/app.py` | FastAPI session, chat WebSocket, visit-form exchange |
+| `backend/app.py` | FastAPI session, REST chat and visit-form exchange |
 | `frontend/` | Responsive HTML, CSS and browser chat client |
 | `agent_io.py` | Request-local browser interaction adapter |
 | `llm.py` | LangGraph ReAct agent used by the web backend |
 | `agent_tools.py` | Shared catalog, internet, visit and demo-payment tools |
-| `agent_state.py` | Shared JSON memory persistence, with serialized file writes |
+| `agent_state.py` | Local JSON or cloud Firestore memory persistence |
 
 API endpoints:
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/session` | Create/restore the browser session and its visible chat history |
-| `WS /api/chat` | Chat messages, tool progress, visit forms |
-| `POST /api/session/reset` | Clear the current browser's conversation |
-| `GET /api/health` | Health check |
+| `GET /api/session` | Restore session token, chat history and pending form |
+| `POST /api/chat` | Submit a message; return answer and optional visit form |
+| `POST /api/visits` | Submit or decline a visit form (safe to retry) |
+| `POST /api/session/reset` | Clear the session's conversation |
+| `GET /api/health` | Process health |
+| `GET /api/ready` | Verify Firestore access and catalog availability |
 
-Visit forms pause only the relevant agent worker, while the browser remains
-interactive. The browser submits name/address directly to the backend form
-handler; the address does not enter model context. Form submission schedules
-the visit and confirms it in text. `WEB_FORM_TIMEOUT` controls how long
-a form can remain open. Refreshing the page reconnects to a pending form while
-the server is running. Run **one backend worker** because pending browser forms
-are process-local; conversation memory still uses JSON without checkpointing.
+Forms are persisted between requests, with no worker waiting for user input.
+Name and address go directly to the backend; the address does not enter model context.
+`WEB_FORM_TIMEOUT` controls form expiry. Refreshing restores a pending form.
+Cloud Run uses Firestore sessions and per-session transaction leases to support
+multiple instances. Local development uses the JSON store and one process.
 
 The agent is web-only. Catalog updates remain a separate maintenance command:
 `python 01-catalog_update.py`.
@@ -229,7 +229,7 @@ Completed forms are stored as individual JSON files in `output/new_customers/`,
 with name, address, submission timestamp, scheduled visit timestamp, language and any
 known interested phone. Unique filenames prevent overwriting repeat submissions.
 These forms are saved customer records, separate from conversation memory.
-The address stays local and is not returned to the model. Only a successfully
+The address stays in customer storage and is not returned to the model. Only a successfully
 saved form confirms a locally scheduled store visit; it is not a stock reservation
 or a payment. No external staff calendar is updated. Store hours, address and
 extra offers are not invented.
@@ -284,3 +284,48 @@ Run offline regression checks with:
 python -m unittest test_agent_memory -v
 ```
 
+
+## GCP production backend
+
+Project: `inspired-answer-453914-e8`; region: `asia-south1`.
+The `Deploy backend to Cloud Run` GitHub Actions workflow tests, builds and deploys
+on every push to `main`. It uses GitHub OIDC / Workload Identity Federation, with
+no service account key stored in GitHub. Federation is restricted to this repository
+and main branch. The Docker image contains only backend code.
+
+- Cloud Run service: `metro-mobile-api`, minimum 0, maximum 3 instances.
+- Firestore named database: `metro-mobile`. `customers` contains submitted visits;
+  `sessions` contains conversation/tool memory and pending forms; `session_leases`
+  coordinates simultaneous requests. Data survives redeploys and scaling.
+- Private bucket: `gs://inspired-answer-453914-e8-metro-mobile-catalog`.
+  Only catalog CSVs are published, in versioned directories. Updating the manifest
+  switches the complete catalog, including removal of obsolete company files.
+- Secret Manager: `metro-mobile-tavily-key`, injected as `TAVILY_API_KEY`.
+  Vertex AI authenticates with the runtime service account via ADC.
+- Runtime settings and allowed frontend origins: `deploy/runtime.env.yaml`.
+  Local origins `http://localhost:8000` and `http://127.0.0.1:8000` are allowed.
+
+To update the production catalog (deployment does not overwrite it):
+
+```sh
+python 01-catalog_update.py
+python scripts/publish_catalog.py
+```
+
+The publisher authenticates with the configured gcloud account. It uploads only
+`output/catalog.csv` and `output/companies/*.csv`, then publishes the manifest.
+Cloud instances refresh within 30 seconds. It never uploads local customer files.
+No existing customer data was migrated.
+
+The frontend remains local. Set `frontend/config.js` to the backend URL, then run:
+
+```sh
+python -m http.server 8000 --directory frontend
+```
+
+For this static server, open `http://localhost:8000`; frontend asset paths must be
+relative. The browser stores an opaque session token for cross-origin requests;
+API credentials remain on the server. To run everything locally, set the frontend
+API base URL to an empty string and use `python -m backend` instead.
+Local JSON storage descriptions above apply only when `METRO_DATA_STORE=local`.
+Cloud Run uses Firestore and the private catalog bucket; its filesystem is temporary.

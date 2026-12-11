@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 import config
 from agent_io import current_interaction
+from catalog_store import catalog_paths
 
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -145,6 +146,9 @@ def collect_visit_form(company="", model="", language="english"):
     if interaction is None:
         return {"error": "Visit forms are available in the web app only.", "form_saved": False}
     details = interaction.collect_visit(company, model, language, suggested.isoformat())
+    if details.get("pending"):
+        return {"status": "awaiting_form", "form_saved": False, "visit_form": details["pending"],
+                "message": "The browser visit form is ready. The visit is not scheduled until the customer submits it."}
     if not details.get("consent"):
         return {"status": "declined", "form_saved": False,
                 "suggested_visit_at": suggested.isoformat(),
@@ -156,7 +160,9 @@ def collect_visit_form(company="", model="", language="english"):
                 "form_saved": False}
     submitted = datetime.now(zone)
     suggested = submitted + delay
-    customer_id = uuid4().hex
+    customer_id = details.get("_visit_id") or uuid4().hex
+    if not re.fullmatch(r"[a-f0-9]{32}", customer_id):
+        return {"error": "Invalid visit reference.", "form_saved": False}
     record = {
         "customer_id": customer_id, "name": name, "address": address,
         "timestamp": submitted.isoformat(), "suggested_visit_at": suggested.isoformat(),
@@ -164,13 +170,21 @@ def collect_visit_form(company="", model="", language="english"):
         "interested_company": company.strip(), "interested_model": model.strip(),
         "status": "visit_scheduled",
     }
-    directory = Path(config.NEW_CUSTOMERS_DIR)
-    slug = re.sub(r"[^a-z0-9]+", "_", name.casefold()).strip("_")[:60] or "customer"
     try:
-        directory.mkdir(parents=True, exist_ok=True)
-        filename = f"{submitted.strftime('%Y%m%d_%H%M%S')}_{slug}_{customer_id[:8]}.json"
-        with (directory / filename).open("x", encoding="utf-8") as file:
-            json.dump(record, file, ensure_ascii=False, indent=2)
+        if config.DATA_STORE == "firestore":
+            from cloud_store import save_customer
+            record = save_customer(record)
+        else:
+            directory = Path(config.NEW_CUSTOMERS_DIR)
+            directory.mkdir(parents=True, exist_ok=True)
+            existing = next((json.loads(path.read_text(encoding="utf-8")) for path in directory.glob(f"*_{customer_id[:8]}.json")), None)
+            if existing and existing.get("customer_id") == customer_id:
+                record = existing
+            else:
+                slug = re.sub(r"[^a-z0-9]+", "_", name.casefold()).strip("_")[:60] or "customer"
+                filename = f"{submitted.strftime('%Y%m%d_%H%M%S')}_{slug}_{customer_id[:8]}.json"
+                with (directory / filename).open("x", encoding="utf-8") as file:
+                    json.dump(record, file, ensure_ascii=False, indent=2)
     except OSError:
         return {"error": "The visit form could not be saved. Do not confirm registration.", "form_saved": False}
     return {
@@ -206,7 +220,8 @@ CATALOG_CONTEXT_TOOL = {
 
 def get_available_companies():
     """Read only company names into the routing index, never product context."""
-    with Path(config.CHAT_CATALOG_FILE).open(encoding="utf-8-sig", newline="") as file:
+    master, _ = catalog_paths()
+    with master.open(encoding="utf-8-sig", newline="") as file:
         reader = csv.DictReader(file)
         if "company" not in (reader.fieldnames or []):
             raise ValueError("Catalog company column is missing. Run 01-catalog_update.py first.")
@@ -257,7 +272,8 @@ def get_catalog_context(scope, companies=None):
         return {"error": "Provide one or more company names for companies scope."}
     try:
         if scope == "full":
-            catalog, count = _customer_catalog([Path(config.CHAT_CATALOG_FILE)])
+            master, _ = catalog_paths()
+            catalog, count = _customer_catalog([master])
             selected = None
         else:
             available = get_available_companies()
@@ -270,7 +286,8 @@ def get_catalog_context(scope, companies=None):
                             "available_companies": available}
                 if matches[0] not in selected:
                     selected.append(matches[0])
-            directory = Path(config.COMPANY_OUTPUT_DIR).resolve()
+            _, company_directory = catalog_paths()
+            directory = company_directory.resolve()
             files = {}
             for path in sorted(directory.glob("*.csv")):
                 if path.resolve().parent != directory:

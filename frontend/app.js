@@ -9,20 +9,23 @@ const thinkingLabel = document.querySelector('#thinking-label');
 const notice = document.querySelector('#notice');
 const connection = document.querySelector('#connection-label');
 const suggestions = document.querySelector('#suggestions');
-let socket;
+const API_BASE = (window.METRO_API_BASE_URL || "").replace(/\/$/, "");
+const SESSION_KEY = `metro-session:${API_BASE || location.origin}`;
+let sessionToken = localStorage.getItem(SESSION_KEY) || "";
+let connected = false;
+let pendingForm = false;
 let busy = false;
-let reconnectTimer;
+
 const forms = new Map();
 
 function scrollToBottom() { conversation.scrollTop = conversation.scrollHeight; }
 function showNotice(text = '') { notice.textContent = text; notice.hidden = !text; }
 function updateComposer() {
-  const connected = socket?.readyState === WebSocket.OPEN;
-  send.disabled = !connected || busy || !input.value.trim();
+  send.disabled = !connected || busy || pendingForm || !input.value.trim();
   reset.disabled = !connected || busy;
-  input.disabled = busy;
+  input.disabled = busy || pendingForm;
   thinking.hidden = !busy;
-  suggestions.querySelectorAll('button').forEach(button => { button.disabled = !connected || busy; });
+  suggestions.querySelectorAll('button').forEach(button => { button.disabled = !connected || busy || pendingForm; });
 }
 function textWithLinks(element, text) {
   const pattern = /https:\/\/[^\s<>]+/g;
@@ -70,68 +73,53 @@ function addVisitForm(event) {
   const status = document.createElement('div'); status.className = 'form-state'; status.setAttribute('role', 'status');
   buttons.append(submit, cancel); form.append(nameLabel, name, addressLabel, address, buttons, privacy); card.append(eyebrow, title, intro, detail, form, status); messages.append(card);
   const entry = { card, form, status, hi, submitted: false }; forms.set(event.request_id, entry);
-  const respond = consent => {
-    if (entry.submitted) return;
-    if (socket?.readyState !== WebSocket.OPEN) { showNotice('Reconnecting. Please try again in a moment.'); return; }
-    if (consent && (!name.value.trim() || !address.value.trim())) { showNotice(hi ? 'Please naam aur address bhariye.' : 'Please enter your name and address.'); form.reportValidity(); return; }
-    socket.send(JSON.stringify({ type: 'visit_form_response', request_id: event.request_id, consent, name: consent ? name.value.trim() : '', address: consent ? address.value.trim() : '' }));
+  pendingForm = true;
+  const respond = async consent => {
+    if (entry.submitted || busy) return;
+    if (consent && (!name.value.trim() || !address.value.trim())) { form.reportValidity(); return; }
     entry.submitted = true;
     form.querySelectorAll('input,textarea,button').forEach(field => { field.disabled = true; });
-    status.textContent = consent ? (hi ? 'Aapki visit schedule ho rahi hai…' : 'Scheduling your visit…') : (hi ? 'Koi baat nahi, aap phir bhi store aa sakte hain.' : 'No problem. You’re still welcome to visit.');
+    status.textContent = hi ? 'Ek moment…' : 'One moment…';
+    try {
+      const data = await api('/api/visits', {method: 'POST', body: JSON.stringify({request_id: event.request_id, consent, name: consent ? name.value.trim() : '', address: consent ? address.value.trim() : ''})});
+      form.hidden = true; status.textContent = ''; pendingForm = false; addMessage('assistant', data.text); showNotice();
+    } catch (error) {
+      entry.submitted = false;
+      form.querySelectorAll('input,textarea,button').forEach(field => { field.disabled = false; });
+      status.textContent = error.message;
+      if (error.status === 410) { form.hidden = true; pendingForm = false; }
+    }
+    updateComposer();
   };
   form.addEventListener('submit', e => { e.preventDefault(); respond(true); }); cancel.addEventListener('click', () => respond(false));
   thinking.hidden = true; scrollToBottom();
 }
-function handleEvent(event) {
-  switch (event.type) {
-    case 'ready': busy = event.busy; updateComposer(); if (!busy) { thinkingLabel.textContent = 'One moment…'; input.focus(); } break;
-    case 'user': suggestions.hidden = true; showNotice(); addMessage('user', event.text); break;
-    case 'assistant': addMessage('assistant', event.text); break;
-    case 'progress': thinkingLabel.textContent = event.message; thinking.hidden = false; scrollToBottom(); break;
-    case 'visit_form': addVisitForm(event); break;
-    case 'form_closed': {
-      const entry = forms.get(event.request_id);
-      if (entry) {
-        entry.form.querySelectorAll('input,textarea,button').forEach(field => { field.disabled = true; });
-        if (event.expired) entry.status.textContent = entry.hi ? 'Form ka time khatam ho gaya. Dobara visit plan kar sakte hain.' : 'This form has expired. You can ask to plan your visit again.';
-      }
-      break;
-    }
-    case 'visit_scheduled': {
-      const entry = forms.get(event.request_id);
-      if (entry) {
-        const time = new Date(event.scheduled_visit_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
-        entry.status.textContent = entry.hi ? `Aapki visit ${time} IST ke liye schedule ho gayi hai. Thank you!` : `Your visit is scheduled for ${time} IST. Thank you!`;
-        entry.form.hidden = true;
-      }
-      break;
-    }
-    case 'error': showNotice(event.message); break;
-  }
+async function api(path, options = {}) {
+  const response = await fetch(API_BASE + path, {...options, credentials: 'include', headers: {'Content-Type': 'application/json', 'X-Metro-Session': sessionToken, ...options.headers}});
+  const data = await response.json();
+  if (!response.ok) { const error = new Error(typeof data.detail === 'string' ? data.detail : 'Please check your details and try again.'); error.status = response.status; throw error; }
+  return data;
 }
 async function loadSession() {
-  const response = await fetch('/api/session'); if (!response.ok) throw new Error('Unable to load chat');
-  const data = await response.json();
-  messages.replaceChildren(); forms.clear();
+  const data = await api('/api/session');
+  sessionToken = data.session_token; localStorage.setItem(SESSION_KEY, sessionToken);
+  messages.replaceChildren(); forms.clear(); pendingForm = false;
   addMessage('assistant', data.greeting);
   data.messages.forEach(message => addMessage(message.role, message.text));
-  busy = data.busy; suggestions.hidden = data.messages.length > 0;
+  if (data.visit_form) addVisitForm(data.visit_form);
+  busy = false; connected = true; suggestions.hidden = data.messages.length > 0;
+  connection.textContent = 'Here to help'; updateComposer();
 }
-function connect() {
-  socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/chat`);
-  socket.addEventListener('open', () => { connection.textContent = 'Here to help'; showNotice(); updateComposer(); });
-  socket.addEventListener('message', message => { try { handleEvent(JSON.parse(message.data)); } catch { showNotice('Something went wrong. Please try again.'); } });
-  socket.addEventListener('close', () => {
-    connection.textContent = 'Reconnecting…'; updateComposer();
-    clearTimeout(reconnectTimer);
-    reconnectTimer = setTimeout(async () => { try { await loadSession(); connect(); } catch { connect(); } }, 2000);
-  });
-  socket.addEventListener('error', () => { connection.textContent = 'Reconnecting…'; });
-}
-function sendMessage(text) {
-  if (busy || socket?.readyState !== WebSocket.OPEN || !text.trim()) return;
-  socket.send(JSON.stringify({ type: 'chat', message: text.trim() }));
-  busy = true; updateComposer(); input.value = ''; input.style.height = 'auto';
+async function sendMessage(text) {
+  if (busy || pendingForm || !connected || !text.trim()) return;
+  const message = text.trim(); busy = true; suggestions.hidden = true; showNotice();
+  addMessage('user', message); input.value = ''; input.style.height = 'auto'; updateComposer();
+  try {
+    const data = await api('/api/chat', {method: 'POST', body: JSON.stringify({message})});
+    addMessage('assistant', data.text);
+    if (data.visit_form) addVisitForm(data.visit_form);
+  } catch (error) { showNotice(error.message); }
+  finally { busy = false; updateComposer(); input.focus(); }
 }
 composer.addEventListener('submit', event => { event.preventDefault(); sendMessage(input.value); });
 input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 130)}px`; updateComposer(); });
@@ -141,9 +129,8 @@ reset.addEventListener('click', async () => {
   if (busy) return;
   reset.disabled = true;
   try {
-    const response = await fetch('/api/session/reset', { method: 'POST' });
-    if (!response.ok) throw new Error();
+    await api('/api/session/reset', {method: 'POST'});
     await loadSession(); showNotice(); updateComposer(); input.focus();
   } catch { showNotice('I couldn’t start a new chat right now. Please try again.'); updateComposer(); }
 });
-(async () => { try { await loadSession(); connect(); } catch { showNotice('Unable to connect. Please refresh to try again.'); connection.textContent = 'Offline'; } })();
+(async () => { try { await loadSession(); } catch { showNotice('Unable to connect. Please refresh to try again.'); connection.textContent = 'Offline'; } })();

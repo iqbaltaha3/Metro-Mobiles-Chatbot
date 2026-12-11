@@ -21,6 +21,8 @@ class AgentState(TypedDict, total=False):
     tool_memory: dict  # Tool arguments, results, timestamps and catalog revision.
     used_tools: dict  # Per-turn limits; reset for each new customer message.
     tool_rounds: int
+    pending_visit: dict | None
+    last_visit_submission: dict | None
 
 
 def _read_sessions(path):
@@ -62,11 +64,19 @@ def _save_state(path, session_id, state):
 
 
 def load_state(path, session_id):
+    import config
+    if config.DATA_STORE == "firestore":
+        from cloud_store import load_session
+        return load_session(session_id)
     with _state_lock:
         return _load_state(path, session_id)
 
 
 def save_state(path, session_id, state):
+    import config
+    if config.DATA_STORE == "firestore":
+        from cloud_store import save_session
+        return save_session(session_id, state)
     # Serialize file updates from different browser-session worker threads.
     with _state_lock:
         path = Path(path)

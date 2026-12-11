@@ -1,19 +1,20 @@
 """Edit these settings, then run: python 01-catalog_update.py"""
 
 from pathlib import Path
+import os
 
 BASE_DIR = Path(__file__).resolve().parent
 
 # Vertex AI uses this signed-in gcloud account, not an API key.
 GCP_ACCOUNT = "sparrowthatisgolden@gmail.com"
-GCP_PROJECT = "inspired-answer-453914-e8"
+GCP_PROJECT = os.getenv("GOOGLE_CLOUD_PROJECT", "inspired-answer-453914-e8")
 GCP_LOCATION = "global"
 GCLOUD_COMMAND = "gcloud"
 MODEL = "gemini-3.5-flash-lite"
 INPUT_FILE = BASE_DIR / "catalog.txt"
 OUTPUT_FILE = BASE_DIR / "output" / "catalog"  # Without .csv.
 COMPANY_OUTPUT_DIR = OUTPUT_FILE.parent / "companies"
-TIMEOUT = 900  # Seconds.
+TIMEOUT = int(os.getenv("MODEL_TIMEOUT", "120"))  # Seconds.
 MAX_OUTPUT_TOKENS = 16384
 
 # Web chatbot settings (python -m backend).
@@ -37,10 +38,18 @@ STORE_TIMEZONE = "Asia/Kolkata"
 NEW_CUSTOMERS_DIR = OUTPUT_FILE.parent / "new_customers"
 
 # Web app: python -m backend. Run one server worker with the JSON memory store.
-WEB_HOST = "127.0.0.1"
-WEB_PORT = 8000
+WEB_HOST = "0.0.0.0" if os.getenv("PORT") else "127.0.0.1"
+WEB_PORT = int(os.getenv("PORT", "8000"))
 WEB_FORM_TIMEOUT = 600  # Seconds allowed to complete the browser visit form.
 WEB_MAX_MESSAGE_CHARS = 8000
+WEB_SERVE_FRONTEND = os.getenv("SERVE_FRONTEND", "true").lower() == "true"
+WEB_ALLOWED_ORIGINS = [value.strip() for value in os.getenv(
+    "ALLOWED_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000").split(",") if value.strip()]
+DATA_STORE = os.getenv("METRO_DATA_STORE", "local")
+FIRESTORE_DATABASE = os.getenv("FIRESTORE_DATABASE", "metro-mobile")
+CATALOG_BUCKET = os.getenv("CATALOG_BUCKET", "")
+CATALOG_CACHE_SECONDS = 30
+SESSION_LEASE_SECONDS = 600
 
 # Online comparisons: add TAVILY_API_KEY to .env.
 CHAT_MAX_TOOL_CALLS = 2  # Maximum phone variants searched for one question.

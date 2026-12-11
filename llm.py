@@ -4,6 +4,7 @@
 import copy
 import hashlib
 import json
+import os
 import re
 import subprocess
 import urllib.error
@@ -17,6 +18,7 @@ import config
 from agent_tools import get_agent_tools, get_available_companies
 from agent_state import AgentState, load_state, save_state
 from agent_io import current_interaction
+from catalog_store import catalog_paths
 from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
@@ -169,6 +171,12 @@ customers. Simply say you cannot check Amazon and Flipkart prices right now.
 
 
 def get_access_token():
+    if config.DATA_STORE == "firestore" or os.getenv("K_SERVICE"):
+        import google.auth
+        from google.auth.transport.requests import Request
+        credentials, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+        credentials.refresh(Request())
+        return credentials.token
     try:
         result = subprocess.run(
             [config.GCLOUD_COMMAND, "auth", "print-access-token",
@@ -183,7 +191,8 @@ def get_access_token():
 
 
 def _catalog_revision():
-    paths = [Path(config.CHAT_CATALOG_FILE)] + sorted(Path(config.COMPANY_OUTPUT_DIR).glob("*.csv"))
+    master, companies = catalog_paths()
+    paths = [master] + sorted(companies.glob("*.csv"))
     stamps = [(str(path), path.stat().st_mtime_ns, path.stat().st_size)
               for path in paths if path.exists()]
     return hashlib.sha256(json.dumps(stamps).encode()).hexdigest()
@@ -268,6 +277,14 @@ def build_agent(generate=None):
 
     def agent_node(state):
         nonlocal token
+        for part in state["messages"][-1].get("parts", []):
+            response = part.get("functionResponse", {})
+            result = response.get("response", {})
+            if response.get("name") == "collect_visit_form" and result.get("status") == "awaiting_form":
+                language = result["visit_form"]["language"]
+                text = ("Aapki visit schedule karne ke liye neeche naam aur address ka form bhar dijiye."
+                        if language == "hinglish" else "Please fill in your name and address below so I can schedule your store visit.")
+                return {"messages": [{"role": "model", "parts": [{"text": text}]}]}
         used = state.get("used_tools", {})
         allowed = [name for name in registry if used.get(name, 0) < limits[name]]
         if state.get("tool_rounds", 0) >= sum(limits.values()):
@@ -311,6 +328,7 @@ def build_agent(generate=None):
         memory = dict(state.get("tool_memory", {}))
         used = dict(state.get("used_tools", {}))
         responses = []
+        pending_visit = state.get("pending_visit")
         for part in state["messages"][-1].get("parts", []):
             if "functionCall" not in part:
                 continue
@@ -339,6 +357,8 @@ def build_agent(generate=None):
                         result = registry[name].invoke(arguments)
                     if (interaction := current_interaction()) is not None:
                         interaction.tool_completed(name, result)
+                    if name == "collect_visit_form" and result.get("status") == "awaiting_form":
+                        pending_visit = result["visit_form"]
                     if "error" not in result:
                         memory[key] = {"name": name, "arguments": arguments, "result": result,
                                        "saved_at": datetime.now(timezone.utc).isoformat(), "revision": revision}
@@ -352,7 +372,7 @@ def build_agent(generate=None):
             responses.append({"functionResponse": response})
         return {"messages": [{"role": "user", "parts": responses}],
                 "tool_memory": memory, "used_tools": used,
-                "tool_rounds": state.get("tool_rounds", 0) + 1}
+                "tool_rounds": state.get("tool_rounds", 0) + 1, "pending_visit": pending_visit}
 
     def route(state):
         calls = any("functionCall" in part for part in state["messages"][-1].get("parts", []))

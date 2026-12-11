@@ -6,3 +6,4 @@ output/
 !.env.example
 .DS_Store
 *.pyc
+gha-creds-*.json

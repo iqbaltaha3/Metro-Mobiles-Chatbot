@@ -12,7 +12,8 @@ import config
 @lru_cache(maxsize=1)
 def database():
     from google.cloud import firestore
-    return firestore.Client(project=config.GCP_PROJECT, database=config.FIRESTORE_DATABASE)
+    from gcp_credentials import credentials
+    return firestore.Client(project=config.GCP_PROJECT, database=config.FIRESTORE_DATABASE, credentials=credentials())
 
 
 def _commit(operations):

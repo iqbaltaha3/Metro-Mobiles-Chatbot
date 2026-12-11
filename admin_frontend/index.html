@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#153e39">
+  <title>Metro Mobiles · Owner</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <section id="login-screen" class="login-screen">
+    <form id="login-form" class="login-card">
+      <a class="brand" href="/showmemore"><span class="mark">m.</span> Metro Mobiles <small>OWNER</small></a>
+      <h1>Your store, at a glance.</h1>
+      <p>Sign in to manage catalogs, prices and visits.</p>
+      <label for="username">Owner ID</label><input id="username" name="username" autocomplete="username" maxlength="100" required>
+      <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required>
+      <button class="primary" type="submit">Sign in</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </section>
+  <div id="dashboard" hidden>
+    <header class="topbar"><a class="brand" href="/showmemore"><span class="mark">m.</span> Metro Mobiles <small>OWNER</small></a><div class="account"><span id="account"></span><button id="logout" type="button">Sign out</button></div></header>
+    <div class="workspace">
+      <nav aria-label="Owner sections">
+        <button class="nav-button active" data-view="catalog" aria-current="page">Catalog</button>
+        <button class="nav-button" data-view="settings">Settings</button>
+        <button class="nav-button" data-view="visits">Customer visits</button>
+        <button class="nav-button" data-view="activity">Activity</button>
+      </nav>
+      <main>
+        <div id="notice" class="notice" role="status" hidden></div>
+        <section id="view-catalog" class="view">
+          <div class="page-heading"><div><p class="eyebrow">CATALOG</p><h1>Keep your prices current.</h1><p id="catalog-meta">Loading catalog…</p></div><button id="refresh-catalog" type="button">Refresh</button></div>
+          <form id="upload-form" class="card upload"><div><h2>Upload a new catalog</h2><p>Choose CSV or text. Review the extracted phones before publishing.</p><label class="sr-only" for="catalog-file">Catalog file</label><input id="catalog-file" type="file" accept=".csv,.txt,text/csv,text/plain" required></div><button class="primary" type="submit">Create preview</button></form>
+          <section id="draft-banner" class="card draft" hidden><h2>Review before publishing</h2><p id="draft-summary"></p><p>Check names, variants, missing values and prices. Text extraction can make mistakes.</p><label class="check"><input id="reviewed" type="checkbox"> I reviewed this catalog and its selling prices.</label><div class="actions"><button id="publish" class="primary" disabled>Publish catalog</button><button id="discard" type="button">Discard preview</button></div></section>
+          <div class="table-heading"><h2 id="table-title">Active catalog</h2><label class="sr-only" for="catalog-search">Search phones</label><input id="catalog-search" type="search" placeholder="Search company or model…"></div>
+          <div class="table-scroll" role="region" aria-label="Catalog prices" tabindex="0"><table><thead id="catalog-head"></thead><tbody id="catalog-body"></tbody></table></div>
+          <div class="pagination"><span id="catalog-count"></span><div class="actions"><button id="previous">Previous</button><button id="next">Next</button></div></div>
+          <details class="card versions"><summary>Catalog history and rollback</summary><p>Restore a previous catalog together with the settings used to price it.</p><div id="versions"></div></details>
+        </section>
+        <section id="view-settings" class="view" hidden>
+          <div class="page-heading"><div><p class="eyebrow">SETTINGS</p><h1>Set your store’s rules.</h1><p>Changes are previewed before they go live. Defaults remain in config.py.</p></div></div>
+          <form id="settings-form">
+            <section class="card"><h2>Discount bands</h2><p>Each band starts above the preceding limit. Prices are in rupees.</p><div class="band-heading"><span>Up to ₹</span><span>Discount %</span></div><div id="discount-bands"></div><button id="add-discount" type="button">+ Add band</button><label for="default-discount">Discount above the final band (%)</label><input id="default-discount" type="number" min="0" max="100" step="0.01" required></section>
+            <section class="card"><h2>Price categories</h2><p>Categories use the original catalog price.</p><div class="band-heading"><span>Up to ₹</span><span>Category</span></div><div id="category-bands"></div><button id="add-category" type="button">+ Add category</button><label for="default-category">Category above the final band</label><input id="default-category" maxlength="60" required></section>
+            <section class="card"><h2>Store visits</h2><label for="visit-delay">Invite customers after (minutes)</label><input id="visit-delay" type="number" min="1" max="10080" required></section>
+            <button class="primary" type="submit">Preview changes and prices</button>
+          </form>
+        </section>
+        <section id="view-visits" class="view" hidden>
+          <div class="page-heading"><div><p class="eyebrow">CUSTOMER VISITS</p><h1>Know who’s coming.</h1><p>Latest 1,000 visits. Customer details are visible only after owner login.</p></div><a class="button" href="/api/admin/visits/export">Export CSV</a></div>
+          <label class="sr-only" for="visit-search">Search visits</label><input id="visit-search" type="search" placeholder="Search name, phone or address…"><div id="visit-list" class="visit-list"></div>
+        </section>
+        <section id="view-activity" class="view" hidden><div class="page-heading"><div><p class="eyebrow">ACTIVITY</p><h1>Recent store updates.</h1><p>Catalog publications, settings changes and visit updates.</p></div></div><div id="activity-list"></div></section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

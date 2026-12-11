@@ -198,10 +198,14 @@ def price_category(price):
     return category
 
 
-def write_catalog(rows, csv_path):
+def write_catalog(rows, csv_path, settings=None):
     # Calculate everything before opening the file, so invalid settings don't
     # overwrite an existing catalog. Source prices remain unchanged.
-    output_rows = [row + [discounted_price(row[4]), price_category(row[4])] for row in rows]
+    if settings is None:
+        output_rows = [row + [discounted_price(row[4]), price_category(row[4])] for row in rows]
+    else:
+        from business_settings import calculated_columns
+        output_rows = [row + list(calculated_columns(row[4], settings)) for row in rows]
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     with csv_path.open("w", encoding="utf-8-sig", newline="") as file:
         writer = csv.writer(file)
@@ -277,10 +281,15 @@ def main():
         csv_path = Path(str(config.OUTPUT_FILE) + ".csv")
         if input_path.resolve() == csv_path.resolve():
             raise ValueError("Output must not overwrite the input catalog.")
-        write_catalog(rows, csv_path)
+        from business_settings import get_settings
+        write_catalog(rows, csv_path, get_settings())
         print(f"Saved {len(rows)} rows: {csv_path}")
         companies = split_catalog_by_company(csv_path)
         print(f"Saved {companies} company CSVs: {config.COMPANY_OUTPUT_DIR}")
+        if config.DATA_STORE == 'local' and (csv_path.parent / 'admin' / 'catalogs' / 'current.json').exists():
+            from admin_backend.catalogs import create_draft, publish
+            draft = create_draft(rows, get_settings(), config.GCP_ACCOUNT, source='local catalog update')
+            publish(draft['draft_id'], config.GCP_ACCOUNT)
         print("Review missing values and ambiguous entries against the source; model extraction can make mistakes.")
     except urllib.error.HTTPError as error:
         sys.exit(format_api_error(error, access_token))

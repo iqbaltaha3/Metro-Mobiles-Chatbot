@@ -19,6 +19,7 @@ from agent_tools import get_agent_tools, get_available_companies
 from agent_state import AgentState, load_state, save_state
 from agent_io import current_interaction
 from catalog_store import catalog_paths
+from business_settings import get_settings
 from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
@@ -295,7 +296,7 @@ def build_agent(generate=None):
                 {"text": "Customer language for this turn: " + _conversation_language(state["messages"]) +
                          ". Match this in your response and tools; Hinglish replies use Roman-script Hindi mixed with English."},
                 {"text": "Available company names (routing index only):\n" + json.dumps(get_available_companies())},
-                {"text": f"Suggested store visit delay: {config.STORE_VISIT_DELAY_MINUTES} minutes. Use the visit tool for local time."},
+                {"text": f"Suggested store visit delay: {get_settings()['visit_delay_minutes']} minutes. Use the visit tool for local time."},
                 {"text": "Current store-local time: " + datetime.now(ZoneInfo(config.STORE_TIMEZONE)).isoformat(timespec="seconds")},
                 {"text": "Session tool memory (historical outcomes, not fresh online prices):\n" + json.dumps(_memory_summary(state))},
             ]},

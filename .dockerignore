@@ -6,5 +6,5 @@ output
 __pycache__
 **/__pycache__
 gha-creds-*.json
-frontend
+/frontend
 test_*.py

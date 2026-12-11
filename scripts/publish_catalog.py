@@ -1,33 +1,25 @@
-"""Publish only catalog CSVs. Run after 01-catalog_update.py to update the cloud catalog."""
-import hashlib
-import json
-import subprocess
+"""Publish the generated master catalog using the owner's active pricing rules."""
+import os
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ.setdefault('METRO_DATA_STORE', 'firestore')
+os.environ.setdefault('CATALOG_BUCKET', 'inspired-answer-453914-e8-metro-mobile-catalog')
 import config
-from google.cloud import storage
-from google.oauth2.credentials import Credentials
+from admin_backend.catalogs import source_rows, create_draft, publish
+from business_settings import get_settings
 
 
 def main():
-    master = config.CHAT_CATALOG_FILE
-    companies = sorted(config.COMPANY_OUTPUT_DIR.glob("*.csv"))
-    if not master.is_file() or not companies:
-        raise SystemExit("Generate the full and company CSVs first.")
-    token = subprocess.check_output([config.GCLOUD_COMMAND, "auth", "print-access-token", "--account=" + config.GCP_ACCOUNT], text=True).strip()
-    client = storage.Client(project=config.GCP_PROJECT, credentials=Credentials(token))
-    bucket = client.bucket(config.CATALOG_BUCKET or config.GCP_PROJECT + "-metro-mobile-catalog")
-    digest = hashlib.sha256(b"".join(p.name.encode() + p.read_bytes() for p in [master, *companies])).hexdigest()[:12]
-    version = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + digest
-    bucket.blob(f"catalogs/{version}/catalog.csv").upload_from_filename(master, content_type="text/csv")
-    for path in companies:
-        bucket.blob(f"catalogs/{version}/companies/{path.name}").upload_from_filename(path, content_type="text/csv")
-    bucket.blob("catalogs/current.json").upload_from_string(json.dumps({"version": version, "companies": [p.name for p in companies]}), content_type="application/json")
-    print(f"Published catalog {version}: {len(companies)} companies. No customer or session files uploaded.")
+    path = config.CHAT_CATALOG_FILE
+    if not path.is_file():
+        raise SystemExit('Generate output/catalog.csv first.')
+    rows = source_rows(path.read_text(encoding='utf-8-sig'), 'csv')
+    draft = create_draft(rows, get_settings(), config.GCP_ACCOUNT, source='command line catalog')
+    result = publish(draft['draft_id'], config.GCP_ACCOUNT)
+    print(f"Published catalog {result['version']}: {len(result['companies'])} companies. No customer or session files uploaded.")
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     main()

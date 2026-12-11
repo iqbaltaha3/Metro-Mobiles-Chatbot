@@ -137,10 +137,12 @@ def collect_visit_form(company="", model="", language="english"):
         return {"error": "Provide short brand/model names for the visit form."}
     if language not in ("english", "hinglish"):
         return {"error": "Choose english or hinglish for the customer."}
-    if not isinstance(config.STORE_VISIT_DELAY_MINUTES, int) or config.STORE_VISIT_DELAY_MINUTES <= 0:
+    from business_settings import get_settings
+    visit_delay = get_settings()['visit_delay_minutes']
+    if not isinstance(visit_delay, int) or visit_delay <= 0:
         return {"error": "The store visit delay must be a positive number of minutes.", "form_saved": False}
     zone = ZoneInfo(config.STORE_TIMEZONE)
-    delay = timedelta(minutes=config.STORE_VISIT_DELAY_MINUTES)
+    delay = timedelta(minutes=visit_delay)
     suggested = datetime.now(zone) + delay
     interaction = current_interaction()
     if interaction is None:

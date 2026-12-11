@@ -332,3 +332,67 @@ API credentials remain on the server. To run everything locally, set the fronten
 API base URL to an empty string and use `python -m backend` instead.
 Local JSON storage descriptions above apply only when `METRO_DATA_STORE=local`.
 Cloud Run uses Firestore and the private catalog bucket; its filesystem is temporary.
+
+## Independent owner frontend
+
+The owner interface is a separate application, not a page in the customer chat.
+Its files live in `admin_frontend/`, and its API/server lives in `admin_backend/`.
+It stays usable if the customer web frontend is removed or replaced by WhatsApp.
+The agent and owner service share catalog and business-setting storage, not browser
+sessions or UI code. Admin APIs are not exposed by the customer API service.
+
+Start the owner application from the repository root:
+
+```sh
+python scripts/setup_admin.py   # Once; generates a random owner password.
+python -m admin_backend
+```
+
+Open **http://127.0.0.1:8010/showmemore**. The initial ID and password are in
+`output/admin_credentials.txt` (private file permissions; excluded from Git).
+The `.env` file contains `ADMIN_USERNAME` and a salted scrypt `ADMIN_PASSWORD_HASH`,
+not the plaintext password. No credentials are included in the frontend bundle.
+The existing gcloud account authenticates local cloud administration. The owner
+server uses the shared Firestore database and private catalog bucket by default.
+For an isolated local-data version, use `METRO_DATA_STORE=local python -m admin_backend`.
+Never serve `admin_frontend/` with a plain static server: its same-origin API and
+secure owner session are supplied by the separate owner server.
+
+Owner features:
+
+- Upload CSV (including existing generated CSVs) or TXT up to 2 MB.
+  TXT extraction uses Vertex AI and may take a minute. Keep the page open;
+  extraction is currently a synchronous request, not a durable background job.
+- Review every extracted row, search and browse the preview, then explicitly
+  publish. Previewing never replaces the active catalog. Invalid/stale drafts
+  cannot be published. Drafts expire after 24 hours.
+- Edit discount bands, category bands and visit delay. Preview recalculated
+  selling prices before publishing. Technical/provider settings remain in code.
+- View the latest 1,000 visits, search, export CSV and mark visited/cancelled/scheduled.
+- View activity and restore retained catalog versions together with their settings.
+
+`config.py` in the workspace and GitHub remains the source of defaults. Each
+owner publication saves a business-settings version in Firestore and uploads the
+full/company CSVs into a new private bucket version. A conditional manifest update
+switches the catalog and settings version together. Customer instances refresh
+within 30 seconds. Old company files are absent from the active version; old
+versions are retained for rollback. Customer records and conversations are not
+modified by catalog publication. Local-only mode stores equivalent versions under
+`output/admin/` rather than changing `config.py`.
+
+Authentication uses revocable server-side sessions and an HTTP-only SameSite cookie,
+CSRF checks, sign-in rate limits and an eight-hour session expiry. Password changes
+invalidate old sessions. To change the owner ID/password, set `ADMIN_USERNAME` and
+`ADMIN_PASSWORD_HASH` in the server environment; use the `password_hash()` helper in
+`admin_backend/auth.py` to generate a new salted hash. Keep the credential file private.
+
+`Dockerfile.admin` is a separate deployment image for the owner application. The
+existing customer deployment continues using `Dockerfile`; it does not serve the
+owner frontend. The admin service has not been published to Cloud Run. When deploying
+it separately, inject the username/hash through Secret Manager, use HTTPS, and give
+its own service account write access to this database and catalog bucket plus
+Vertex AI inference access. Customer runtime credentials need only their existing
+read permissions for catalogs and Firestore access for session/visit persistence.
+
+The store address/hours editor and background extraction job are not part of this
+first release. Run `python -m unittest discover -v` for the owner and agent checks.

@@ -19,6 +19,7 @@ import config
 import llm
 from agent_io import use_interaction
 from agent_state import load_state, save_state
+from business_settings import get_settings
 from agent_tools import collect_visit_form, get_available_companies
 
 app = FastAPI(title="Metro Mobiles API")
@@ -93,7 +94,7 @@ class BrowserInteraction:
     def collect_visit(self, company, model, language, suggested_at):
         return {"pending": {"request_id": uuid4().hex, "company": company, "model": model,
                             "language": language, "suggested_visit_at": suggested_at,
-                            "delay_minutes": config.STORE_VISIT_DELAY_MINUTES,
+                            "delay_minutes": get_settings()["visit_delay_minutes"],
                             "expires_at": (datetime.now(timezone.utc) + timedelta(seconds=config.WEB_FORM_TIMEOUT)).isoformat()}}
 
     def tool_started(self, name):

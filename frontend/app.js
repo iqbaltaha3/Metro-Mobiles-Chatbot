@@ -9,6 +9,7 @@ const thinkingLabel = document.querySelector('#thinking-label');
 const notice = document.querySelector('#notice');
 const connection = document.querySelector('#connection-label');
 const suggestions = document.querySelector('#suggestions');
+const welcome = document.querySelector('#welcome');
 const API_BASE = (window.METRO_API_BASE_URL || "").replace(/\/$/, "");
 const SESSION_KEY = `metro-session:${API_BASE || location.origin}`;
 let sessionToken = localStorage.getItem(SESSION_KEY) || "";
@@ -108,18 +109,19 @@ async function loadSession() {
   data.messages.forEach(message => addMessage(message.role, message.text));
   if (data.visit_form) addVisitForm(data.visit_form);
   busy = false; connected = true; suggestions.hidden = data.messages.length > 0;
+  welcome.hidden = data.messages.length > 0;
   connection.textContent = 'Here to help'; updateComposer();
 }
 async function sendMessage(text) {
   if (busy || pendingForm || !connected || !text.trim()) return;
-  const message = text.trim(); busy = true; suggestions.hidden = true; showNotice();
+  const message = text.trim(); busy = true; suggestions.hidden = true; welcome.hidden = true; showNotice();
   addMessage('user', message); input.value = ''; input.style.height = 'auto'; updateComposer();
   try {
     const data = await api('/api/chat', {method: 'POST', body: JSON.stringify({message})});
     addMessage('assistant', data.text);
     if (data.visit_form) addVisitForm(data.visit_form);
   } catch (error) { showNotice(error.message); }
-  finally { busy = false; updateComposer(); input.focus(); }
+  finally { busy = false; updateComposer(); if (matchMedia('(pointer: fine)').matches && !pendingForm) input.focus(); }
 }
 composer.addEventListener('submit', event => { event.preventDefault(); sendMessage(input.value); });
 input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 130)}px`; updateComposer(); });
@@ -130,7 +132,20 @@ reset.addEventListener('click', async () => {
   reset.disabled = true;
   try {
     await api('/api/session/reset', {method: 'POST'});
-    await loadSession(); showNotice(); updateComposer(); input.focus();
+    await loadSession(); showNotice(); updateComposer(); if (matchMedia('(pointer: fine)').matches) input.focus();
   } catch { showNotice('I couldn’t start a new chat right now. Please try again.'); updateComposer(); }
 });
 (async () => { try { await loadSession(); } catch { showNotice('Unable to connect. Please refresh to try again.'); connection.textContent = 'Offline'; } })();
+
+// Keep the composer above the software keyboard, including iOS Safari.
+function updateViewport() {
+  const viewport = window.visualViewport;
+  if (viewport && viewport.scale === 1) {
+    document.documentElement.style.setProperty('--app-height', `${viewport.height}px`);
+  } else {
+    document.documentElement.style.removeProperty('--app-height');
+  }
+}
+window.visualViewport?.addEventListener('resize', updateViewport);
+window.addEventListener('resize', updateViewport);
+updateViewport();

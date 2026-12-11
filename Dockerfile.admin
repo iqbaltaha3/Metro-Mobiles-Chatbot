@@ -1,0 +1,11 @@
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 METRO_DATA_STORE=firestore
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY admin_backend ./admin_backend
+COPY admin_frontend ./admin_frontend
+COPY agent_io.py agent_state.py agent_tools.py business_settings.py catalog_store.py cloud_store.py gcp_credentials.py config.py llm.py 01-catalog_update.py ./
+RUN useradd --create-home --uid 10001 metro
+USER metro
+CMD ["python", "-m", "admin_backend"]

@@ -77,7 +77,7 @@ VISIT_FORM_TOOL = {
     "name": "collect_visit_form",
     "description": (
         "Invite an interested phone customer to visit Metro Mobile after the configured delay (90 minutes by default) "
-        "and offer a browser form. The tool asks permission, then collects the customer's "
+        "and offer a visit form in the current channel. The tool asks permission, then collects the customer's "
         "name and address directly and saves them with a timestamp. Use when a "
         "customer shows purchase interest in a specific phone or asks to fill the "
         "visit form. Pass the customer's English/Hinglish language. Saving the form "
@@ -132,7 +132,7 @@ def simulate_payment(amount):
 
 
 def collect_visit_form(company="", model="", language="english"):
-    """Collect a browser visit form; keep the address outside model context."""
+    """Collect a channel-specific visit form; keep the address outside model context."""
     if any(not isinstance(value, str) or len(value) > 200 for value in (company, model)):
         return {"error": "Provide short brand/model names for the visit form."}
     if language not in ("english", "hinglish"):
@@ -146,11 +146,11 @@ def collect_visit_form(company="", model="", language="english"):
     suggested = datetime.now(zone) + delay
     interaction = current_interaction()
     if interaction is None:
-        return {"error": "Visit forms are available in the web app only.", "form_saved": False}
+        return {"error": "A customer chat channel is required for visit forms.", "form_saved": False}
     details = interaction.collect_visit(company, model, language, suggested.isoformat())
     if details.get("pending"):
         return {"status": "awaiting_form", "form_saved": False, "visit_form": details["pending"],
-                "message": "The browser visit form is ready. The visit is not scheduled until the customer submits it."}
+                "message": "The visit form is ready in the current channel. The visit is not scheduled until the customer submits it."}
     if not details.get("consent"):
         return {"status": "declined", "form_saved": False,
                 "suggested_visit_at": suggested.isoformat(),
@@ -172,6 +172,8 @@ def collect_visit_form(company="", model="", language="english"):
         "interested_company": company.strip(), "interested_model": model.strip(),
         "status": "visit_scheduled",
     }
+    if details.get('channel') == 'whatsapp' and re.fullmatch(r'[0-9]{5,20}', details.get('phone_number', '')):
+        record.update(source='whatsapp', phone_number=details['phone_number'])
     try:
         if config.DATA_STORE == "firestore":
             from cloud_store import save_customer

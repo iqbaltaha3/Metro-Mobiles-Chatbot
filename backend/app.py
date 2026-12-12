@@ -22,7 +22,10 @@ from agent_state import load_state, save_state
 from business_settings import get_settings
 from agent_tools import collect_visit_form, get_available_companies
 
+from whatsapp.router import router as whatsapp_router
+
 app = FastAPI(title="Metro Mobiles API")
+app.include_router(whatsapp_router)
 app.add_middleware(CORSMiddleware, allow_origins=config.WEB_ALLOWED_ORIGINS,
                    allow_credentials=True, allow_methods=["GET", "POST"],
                    allow_headers=["Content-Type", "X-Metro-Session"])

@@ -49,7 +49,7 @@ DATA_STORE = os.getenv("METRO_DATA_STORE", "local")
 FIRESTORE_DATABASE = os.getenv("FIRESTORE_DATABASE", "metro-mobile")
 CATALOG_BUCKET = os.getenv("CATALOG_BUCKET", "")
 CATALOG_CACHE_SECONDS = 30
-SESSION_LEASE_SECONDS = 600
+SESSION_LEASE_SECONDS = int(os.getenv("SESSION_LEASE_SECONDS", "600"))
 
 # Online comparisons: add TAVILY_API_KEY to .env.
 CHAT_MAX_TOOL_CALLS = 2  # Maximum phone variants searched for one question.

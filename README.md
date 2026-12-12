@@ -54,7 +54,8 @@ Name and address go directly to the backend; the address does not enter model co
 Cloud Run uses Firestore sessions and per-session transaction leases to support
 multiple instances. Local development uses the JSON store and one process.
 
-The agent is web-only. Catalog updates remain a separate maintenance command:
+The same agent also serves WhatsApp through the channel adapter described below.
+Catalog updates remain a separate maintenance command:
 `python 01-catalog_update.py`.
 
 Run all checks without paid API calls:
@@ -158,7 +159,7 @@ python -m backend
 
 Ask questions such as "Show me Samsung phones under 20,000" or "What is the
 discounted price of TECNO G03 4/64?" Follow-ups such as "Compare that phone online"
-use the remembered model and requirements. Type `/exit` to quit.
+use the remembered model and requirements.
 
 The chatbot starts a new session with instructions and a small company-name
 index, without product rows. The model calls `get_catalog_context` in
@@ -418,3 +419,90 @@ The backend CORS configuration allows both hosted customer frontend addresses an
 the existing localhost origins. The owner frontend uses same-origin protected APIs,
 so its login cookie does not depend on third-party cookie support. It continues to
 work independently if the customer frontend is replaced with a WhatsApp adapter.
+
+## WhatsApp customer chat — phase 1
+
+The Meta Cloud API test number uses the same agent, catalog, live comparisons,
+business settings and customer-visit storage as the web app. English and Hinglish
+behaviour, selling prices and complete filtered results remain unchanged.
+Each WhatsApp sender has a separate persistent conversation; browser sessions
+remain separate. The owner panel stays at its existing independent URL.
+
+The customer can browse, compare and schedule a visit entirely inside WhatsApp.
+When buying interest triggers `collect_visit_form`, the channel asks for consent,
+then name, address and confirmation. After confirmation it saves the visit in
+the shared `customers` collection and confirms the configured visit time in IST.
+The WhatsApp number and source are included in the customer record. Name/address
+form messages bypass the LLM; the address is not added to agent memory. `cancel`
+declines the form without saving a visit. Pending forms expire after 24 hours.
+
+| Location | Purpose |
+| --- | --- |
+| `whatsapp/router.py` | Meta webhook verification, HMAC signature checking and authenticated task entry |
+| `whatsapp/tasks.py` | Durable Cloud Tasks scheduling with Google OIDC identity |
+| `whatsapp/store.py` | Private inbox, per-contact ordering and delivery state |
+| `whatsapp/worker.py` | Agent calls, retry handling, opt-out and reply pacing |
+| `whatsapp/visits.py` | In-chat consent/name/address/confirmation adapter |
+| `whatsapp/sender.py` | Text-only Meta Graph API sender |
+
+Production callback: **https://metro-mobile-api-915050457198.asia-south1.run.app/webhook**.
+The verification token and setup steps are in the private, Git-ignored
+`output/whatsapp_setup.txt`. In the Meta app, save this callback/token and subscribe
+to the `messages` webhook field. Add and verify your own number as an allowed
+test recipient in Meta API Setup, then message the test number. Real inbound and
+outbound delivery can only be confirmed after this Meta configuration is complete.
+
+Local `.env` keys (server-side only):
+
+```dotenv
+WA_ACCESS_TOKEN=your_meta_token
+WA_PHONE_NUMBER_ID=your_phone_number_id
+WA_APP_SECRET=your_meta_app_secret
+WA_VERIFY_TOKEN=your_webhook_verification_token
+WA_ENABLED=true
+WA_TASK_SERVICE_ACCOUNT=metro-mobile-wa-tasks@inspired-answer-453914-e8.iam.gserviceaccount.com
+```
+
+Existing names `WHATSAPP_API_KEY`, `PHONE_NUMBER_ID` and `APP_SECRET` are accepted
+as aliases. Environment variables take precedence over `.env`. Do not commit
+either file. The configured Graph API version is `v27.0`.
+
+Cloud Run receives the four values from Secret Manager secrets named
+`metro-mobile-wa-access-token`, `metro-mobile-wa-phone-number-id`,
+`metro-mobile-wa-app-secret` and `metro-mobile-wa-verify-token`. Only the backend
+runtime identity has access. Non-secret channel settings are in
+`deploy/runtime.env.yaml`. When a Meta test token expires, add a new version to
+its Secret Manager secret and redeploy the backend; editing local `.env` alone
+does not update Cloud Run.
+
+Signed webhooks queue durable work before acknowledging Meta. They do not run
+inference in the webhook request or in an untracked background thread.
+`POST /internal/whatsapp/tasks` requires a Google-signed OIDC token with the
+configured backend audience and task service account email. Cloud Tasks queue
+`metro-mobile-whatsapp` is in `asia-south1`; it uses one concurrent dispatch,
+one dispatch per second and retries transient failures for up to 24 hours/100
+attempts. The backend runtime can enqueue only on this queue and act as the
+task identity; the task identity can invoke the backend.
+
+Firestore collections `wa_messages`, `wa_contacts` and `wa_flows` store private
+delivery state, opt-out state and pending visit fields. These are not public API
+endpoints. Duplicate Meta message IDs reuse persisted work and replies. Replies
+are paced at least six seconds apart per contact. Long answers are split into
+text messages without dropping matching phones. Only free-form replies inside
+the 24-hour customer-service window are attempted. `STOP` disables replies;
+`START` enables them again. An acknowledgement of STOP is sent when the window
+is open. Messages queued before a STOP are suppressed.
+
+If Meta's send result is ambiguous after a timeout or worker interruption, the
+event is marked `delivery_uncertain` and automatic resend is suppressed to avoid
+duplicate replies. Check that event and Cloud Run logs before manual recovery.
+This is retry protection, not a guarantee of exactly-once delivery. No scheduled
+outbound campaigns, templates, contact-management UI, owner takeover, voice or
+media support is included in this phase. The existing web and owner interfaces
+continue to work.
+
+Run the complete offline checks (no paid inference or WhatsApp sends):
+
+```sh
+python -m unittest discover -v
+```

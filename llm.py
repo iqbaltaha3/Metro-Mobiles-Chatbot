@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LangGraph agent used by the Metro Mobiles web backend."""
+"""LangGraph agent shared by the Metro Mobiles web and WhatsApp channels."""
 
 import copy
 import hashlib
@@ -44,7 +44,7 @@ When a customer shows interest in a particular phone (for example, says they
 want to buy it, have shortlisted it, or asks about buying/seeing it), call
 collect_visit_form with the brand and exact variant when known. This tool
 invites them to visit after the configured delay and asks them to fill a short
-form in the web app. It collects their name and address voluntarily and
+form in the current chat channel. It collects their name and address voluntarily and
 saves a timestamp and the scheduled visit time. Do not collect or invent those
 details as tool arguments. A saved form schedules the visit locally. Confirm
 the scheduled time and thank the customer warmly in text. This is a text-only
@@ -282,6 +282,9 @@ def build_agent(generate=None):
             response = part.get("functionResponse", {})
             result = response.get("response", {})
             if response.get("name") == "collect_visit_form" and result.get("status") == "awaiting_form":
+                interaction = current_interaction()
+                if interaction is not None and hasattr(interaction, 'pending_visit_prompt'):
+                    return {"messages": [{"role": "model", "parts": [{"text": interaction.pending_visit_prompt(result["visit_form"])}]}]}
                 language = result["visit_form"]["language"]
                 text = ("Aapki visit schedule karne ke liye neeche naam aur address ka form bhar dijiye."
                         if language == "hinglish" else "Please fill in your name and address below so I can schedule your store visit.")
@@ -310,9 +313,10 @@ def build_agent(generate=None):
         }
         if current_interaction() is not None:
             payload["systemInstruction"]["parts"].append({"text":
+                getattr(current_interaction(), 'channel_instruction',
                 "Current channel is the customer-facing web app. The visit tool opens an inline browser form. "
                 "Do not mention the CLI, terminal, local file paths "
-                "or implementation details. All other store, language, price and visit rules remain unchanged."})
+                "or implementation details. All other store, language, price and visit rules remain unchanged.")})
         if not allowed:
             payload["toolConfig"] = {"functionCallingConfig": {"mode": "NONE"}}
         elif len(allowed) < len(registry):
@@ -390,7 +394,7 @@ def build_agent(generate=None):
     return graph.compile()
 
 
-def reply(question, session_id, generate=None):
+def reply(question, session_id, generate=None, event_id=None):
     """Load JSON memory, run the graph without checkpoints, save the finished turn."""
     path = Path(config.AGENT_STATE_FILE)
     if not isinstance(session_id, str) or not session_id:
@@ -398,6 +402,8 @@ def reply(question, session_id, generate=None):
     if not isinstance(question, str) or not question.strip():
         raise ValueError("Please provide a question.")
     state = load_state(path, session_id)
+    if event_id and state.get('last_channel_event') == event_id:
+        return state['last_channel_reply']
     state["messages"] = state.get("messages", []) + [{"role": "user", "parts": [{"text": question}]}]
     state.update(used_tools={}, tool_rounds=0)
     result = build_agent(generate).invoke(state, {"recursion_limit": config.CHAT_RECURSION_LIMIT})
@@ -405,6 +411,9 @@ def reply(question, session_id, generate=None):
                      if not part.get("thought")).strip()
     if not answer:
         raise ValueError("I couldn't complete an answer. Please rephrase your question.")
+    if event_id:
+        result['last_channel_event'] = event_id
+        result['last_channel_reply'] = answer
     save_state(path, session_id, result)
     return answer
 

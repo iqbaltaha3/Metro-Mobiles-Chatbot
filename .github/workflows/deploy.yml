@@ -47,9 +47,9 @@ jobs:
             --image="asia-south1-docker.pkg.dev/inspired-answer-453914-e8/metro-mobile/backend:${GITHUB_SHA}" \
             --service-account=metro-mobile-runtime@inspired-answer-453914-e8.iam.gserviceaccount.com \
             --env-vars-file=deploy/runtime.env.yaml \
-            --set-secrets=TAVILY_API_KEY=metro-mobile-tavily-key:latest \
+            --set-secrets=TAVILY_API_KEY=metro-mobile-tavily-key:latest,WA_ACCESS_TOKEN=metro-mobile-wa-access-token:latest,WA_PHONE_NUMBER_ID=metro-mobile-wa-phone-number-id:latest,WA_APP_SECRET=metro-mobile-wa-app-secret:latest,WA_VERIFY_TOKEN=metro-mobile-wa-verify-token:latest \
             --port=8080 --memory=1Gi --cpu=1 --concurrency=8 \
-            --min-instances=0 --max-instances=3 --timeout=300 --quiet
+            --min-instances=0 --max-instances=3 --timeout=600 --quiet
           gcloud run deploy metro-mobile-web \
             --project=inspired-answer-453914-e8 --region=asia-south1 \
             --image="asia-south1-docker.pkg.dev/inspired-answer-453914-e8/metro-mobile/customer-web:${GITHUB_SHA}" \

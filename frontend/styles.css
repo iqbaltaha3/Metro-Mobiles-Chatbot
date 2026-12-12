@@ -49,6 +49,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid #659b73; }
 .message-label { font-size: 11px; font-weight: 600; margin: 0 0 7px; color: var(--muted); }
 .bubble { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.8; }
 .bubble a { color: #377164; text-decoration: underline; text-underline-offset: 3px; }
+.phone-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; max-width: 560px; margin-top: 16px; }
+.phone-photo { margin: 0; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.phone-photo img { display: block; width: 100%; height: 240px; padding: 16px; object-fit: contain; background: #fff; }
+.phone-photo figcaption { display: flex; flex-direction: column; gap: 7px; padding: 12px 14px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.phone-photo figcaption a { color: #527568; font-size: 11px; text-underline-offset: 3px; }
 .message.user { align-self: flex-end; max-width: 88%; }
 .user .bubble { background: #eaf0e2; border-radius: 16px 16px 4px 16px; padding: 11px 15px; color: #2d4936; }
 .user .message-label { text-align: right; }

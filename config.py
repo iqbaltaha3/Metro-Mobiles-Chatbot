@@ -24,7 +24,7 @@ CHAT_MAX_OUTPUT_TOKENS = 16384  # Enough space to include all filtered options.
 CHAT_MAX_CATALOG_CALLS = 2  # Company/full catalog context fetches per question.
 AGENT_STATE_FILE = OUTPUT_FILE.parent / "agent_state.json"
 CHAT_HISTORY_TURNS = 6  # Recent turns sent to the model; full history is saved in JSON.
-CHAT_RECURSION_LIMIT = 20
+CHAT_RECURSION_LIMIT = 28
 CHAT_COMPANY_ALIASES = {
     "redmi": "XIAOMI(REDMI)",
     "xiaomi": "XIAOMI(REDMI)",
@@ -56,6 +56,17 @@ CHAT_MAX_TOOL_CALLS = 2  # Maximum phone variants searched for one question.
 CHAT_MAX_CONFIGURATION_CALLS = 2  # Combined explanation/comparison tool calls per question.
 CONFIGURATION_MAX_RESULTS = 3  # Specification sources per phone, separate from retailer searches.
 CONFIGURATION_MAX_PAGES = 2  # Missing/truncated specification pages extracted per phone.
+CHAT_MAX_IMAGE_CALLS = 2  # One photo per selected/comparison phone.
+IMAGE_CACHE_DIR = OUTPUT_FILE.parent / "product_images"
+IMAGE_MAX_LISTINGS_PER_RETAILER = 2
+IMAGE_MAX_CANDIDATES_PER_LISTING = 3
+IMAGE_MAX_PHOTO_CHECKS = 4
+IMAGE_LOOKUP_TIMEOUT = 75  # Per phone, including search, download and verification.
+IMAGE_VERIFY_TIMEOUT = 20
+IMAGE_MAX_PAGE_CHARS = 20000
+IMAGE_MAX_BYTES = 5_000_000
+IMAGE_DOWNLOAD_TIMEOUT = 20
+IMAGE_FAILURE_CACHE_SECONDS = 900  # Recheck failed lookups after 15 minutes; accepted photos never refetch.
 INTERNET_TIMEOUT = 30
 INTERNET_MAX_RESULTS = 3  # Per retailer.
 INTERNET_MAX_PAGES = 2  # Pages fetched per retailer after searching.

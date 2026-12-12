@@ -63,6 +63,10 @@ class ExplainConfigurationInput(PhoneConfigurationInput):
     focus: str = Field(default="", max_length=200, description="Optional configuration interest, e.g. RAM/storage meaning, gaming, camera, battery or display. No price comparison.")
 
 
+class FetchImageInput(PhoneConfigurationInput):
+    colour: str = Field(default="", max_length=150, description="Exact requested colour if known. Omit if no preference; the displayed colour will be labelled when verified.")
+
+
 class CompareConfigurationInput(ToolInput):
     phone_one: PhoneConfigurationInput = Field(description="First exact phone variant to compare technically.")
     phone_two: PhoneConfigurationInput = Field(description="Second exact phone variant to compare technically. May be another RAM/storage variant of the same model.")
@@ -86,6 +90,7 @@ def get_agent_tools():
         (COMPARE_PRICES_TOOL, compare_online_prices, OnlinePricesInput),
         (EXPLAIN_CONFIGURATION_TOOL, explain_configuration, ExplainConfigurationInput),
         (COMPARE_CONFIGURATION_TOOL, compare_configuration, CompareConfigurationInput),
+        (FETCH_IMAGE_TOOL, fetch_image, FetchImageInput),
         (VISIT_FORM_TOOL, collect_visit_form, VisitFormInput),
         (PAYMENT_TOOL, simulate_payment, DemoPaymentInput),
     ]
@@ -375,6 +380,7 @@ EXPLAIN_CONFIGURATION_TOOL = {
         "Returns source evidence for the agent to verify and explain simply in English/Hinglish, "
         "not guaranteed specifications. Prefer manufacturer India pages; never mix other variants "
         "or treat virtual RAM as physical RAM. For TWO phones use compare_configuration. "
+        "Pair the explanation with fetch_image when this phone's photo has not been shown yet. "
         "This tool does NOT compare prices; explicit Amazon/Flipkart price questions use compare_online_prices."
     ),
 }
@@ -393,9 +399,42 @@ COMPARE_CONFIGURATION_TOOL = {
         "This is NOT the Amazon/Flipkart selling-price comparison tool: for explicit retailer/online "
         "price requests call compare_online_prices for each requested variant. If both technical "
         "and retailer-price comparisons are explicitly requested, use both tools. For only ONE "
-        "phone's configuration use explain_configuration. A price-only request must not call this tool."
+        "phone's configuration use explain_configuration. Pair the comparison with fetch_image for "
+        "each phone whose photo has not been shown yet. A price-only request must not call this tool."
     ),
 }
+
+
+FETCH_IMAGE_TOOL = {
+    "name": "fetch_image",
+    "description": (
+        "Fetch an authentic product PHOTO for ONE exact phone variant from a matching Amazon India "
+        "or Flipkart product listing. Use when the customer asks to see a phone/photo/design/colour, "
+        "when a visual would help a configuration explanation or comparison, or when the customer "
+        "has finalized/shortlisted a specific phone and a photo helps them plan a store visit. "
+        "For two-phone comparisons call once per phone, not for every option in a large catalog list. "
+        "Resolve exact brand, model/generation, physical RAM, storage and ambiguous network version "
+        "from the customer, memory or catalog first; never guess. Pass colour only if requested. "
+        "The tool checks the listing and image, skips uncertain matches, and returns a photo "
+        "attachment that the web/WhatsApp channel displays automatically. Never invent an image URL "
+        "or put Markdown images in the answer. Accepted photos and bytes are cached persistently: "
+        "repeat requests reuse the image without searching or downloading it again. Avoid calling "
+        "again merely to repeat a photo already shown; an explicit request to see it again may "
+        "reuse the cache. This tool does not compare prices or establish Metro Mobile stock. "
+        "Use configuration tools for technical evidence and compare_online_prices for retailer prices."
+    ),
+}
+
+
+def fetch_image(company, model, ram, storage, network="", colour=""):
+    """Return a verified, cached retailer photo attachment for the selected phone."""
+    try:
+        phone = FetchImageInput.model_validate(dict(company=company, model=model, ram=ram,
+            storage=storage, network=network, colour=colour)).model_dump()
+    except ValueError:
+        return {"error": "Clarify the exact brand, model, physical RAM, storage and ambiguous network version before requesting a photo."}
+    from product_images import fetch
+    return fetch(phone)
 
 
 def _tavily_api_key():

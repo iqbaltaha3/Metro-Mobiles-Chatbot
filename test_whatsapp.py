@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 import config
 import llm
+import agent_tools
 from backend.app import app
 from agent_state import load_state
 from whatsapp import messages, router, sender, store, worker
@@ -184,6 +185,42 @@ class WhatsAppTests(unittest.TestCase):
                 worker.process(event['id'])
             model.assert_called_once()
         self.assertEqual([call.args[1] for call in self.send.call_args_list], messages.format_reply(answer))
+
+    def photo_turn(self):
+        photo = {'id': 'a' * 64, 'url': '/api/images/' + 'a' * 64,
+            'label': 'Samsung M17 6/128', 'retailer': 'Flipkart', 'source_url': 'https://www.flipkart.com/phone/p/itm12345'}
+        outputs = iter([
+            {'role': 'model', 'parts': [{'functionCall': {'name': 'fetch_image', 'args': {
+                'company': 'Samsung', 'model': 'Galaxy M17', 'ram': '6', 'storage': '128', 'network': '5G'}}}]},
+            {'role': 'model', 'parts': [{'text': 'Yeh phone ki tasveer hai. Metro Mobile par aakar ise dekh lijiye.'}]}])
+        with patch.object(agent_tools, 'fetch_image', return_value={'status': 'ready', 'image': photo}) as fetch, \
+                patch.object(llm, '_generate', side_effect=lambda payload, token: next(outputs)):
+            event = self.turn('mujhe Samsung M17 6/128 5G ki photo dikhao')
+            fetch.assert_called_once()
+        return event
+
+    def test_photo_delivery_is_paced_and_retries_without_refetching(self):
+        event = self.photo_turn()
+        self.assertEqual(store.read('messages', event['id'])['chunk_index'], 1)
+        with patch.object(sender, 'send_image', side_effect=[sender.Rejected(429, True), 'sent.image']) as image, \
+                patch.object(llm, 'reply') as model:
+            with self.assertRaises(worker.RetryLater): worker.process(event['id'])  # Six-second pacing.
+            image.assert_not_called()
+            store.patch_contact(event['contact_id'], last_sent_at=0)
+            with self.assertRaises(worker.RetryLater): worker.process(event['id'])  # Meta rate limit.
+            worker.process(event['id']); worker.process(event['id'])
+            self.assertEqual(image.call_count, 2)
+            self.assertIn('Tasveer: Flipkart', image.call_args.args[2])
+            model.assert_not_called()
+        self.assertEqual(store.read('messages', event['id'])['status'], 'done')
+
+    def test_stop_suppresses_photo_already_queued_after_text(self):
+        event = self.photo_turn()
+        worker.ingest([self.event('STOP')])
+        with patch.object(sender, 'send_image') as image:
+            worker.process(event['id'])
+            image.assert_not_called()
+        self.assertEqual(store.read('messages', event['id'])['status'], 'opted_out')
 
     def test_enqueue_failure_requests_meta_retry(self):
         self.enqueue.side_effect = RuntimeError('queue unavailable')

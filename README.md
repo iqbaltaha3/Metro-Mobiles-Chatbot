@@ -260,6 +260,56 @@ extractions per phone. Both comparison lookups run concurrently and preserve
 partial failures. Tool results are remembered; old page text is omitted from
 later model prompts, retaining variant context and compact tool history.
 
+## Product photos and sales conversations
+
+`fetch_image(company, model, ram, storage, network="", colour="")` retrieves a
+photo from an exact Amazon India or Flipkart product listing through Tavily.
+The agent uses it for photo/design/colour requests, useful configuration visuals,
+comparisons and a finalized phone before offering a visit. It avoids photo calls
+for every phone in a broad catalog list or repeatedly showing the same photo.
+
+Only direct retailer product pages and their matching retailer CDN images are
+eligible. The tool filters navigation images/thumbnails, checks actual image
+bytes and dimensions, then uses Vertex AI vision with the listing text to check
+the primary product, model/generation, physical RAM, storage, network, requested
+colour and photo relevance. Literal identity evidence is required. Ambiguous
+matches, unrelated images and unsupported files are skipped. The photo is a
+retailer product image; it does not establish Metro Mobile stock or availability.
+Image retrieval remains best effort, and a missing photo does not block advice
+or a visit invitation. Original retailer bytes are retained without generation
+or alteration.
+
+Accepted images are cached persistently by normalized variant and content hash.
+Repeat requests, restarts and other sessions reuse the cache without another
+retailer search/download for that variant. A downloaded CDN URL is also cached
+across variants. Failed lookups are cached briefly to avoid repeated unsuccessful
+calls. **New chat** resets customer memory but retains the shared product-photo
+cache. `CHAT_MAX_IMAGE_CALLS`, `IMAGE_MAX_*`, `IMAGE_LOOKUP_TIMEOUT`,
+`IMAGE_VERIFY_TIMEOUT`, `IMAGE_DOWNLOAD_TIMEOUT` and `IMAGE_FAILURE_CACHE_SECONDS`
+in `config.py` bound requests, verification and storage size.
+
+Local data is under `output/product_images/`. In GCP, Firestore collections
+`product_image_queries`, `product_image_assets` and `product_image_urls` hold
+cache metadata, and the existing private bucket stores immutable bytes under
+`product-images/`. The backend runtime has conditional `storage.objectCreator`
+access only to that prefix, alongside its existing read access; it cannot publish
+or overwrite catalogs. Downloaded candidates stay private until approved.
+
+`GET /api/images/{sha256}` serves only approved cached product photos with an
+immutable cache header. These public product images contain no customer data.
+Web chat renders responsive photo cards with retailer attribution and restores
+them with conversation history. WhatsApp queues photo messages using the same
+cached image endpoint, retaining six-second pacing, opt-out/window checks and
+retry markers. Photo retries do not call the agent or fetch the image again.
+Existing in-flight text-only tasks remain compatible. Incoming customer media is
+still unsupported; customers should type their questions and form details.
+
+The system prompt now follows a consultative salesperson: understand needs,
+explain relevant benefits, use the appropriate evidence/photo tools, resolve
+concerns and guide customers toward a store visit. English/Hinglish, first-person
+speech, selling prices, all filtered matches and voluntary visit forms remain.
+Demo payment still requires an explicit request. No voice functionality is added.
+
 ## Store visits, customer forms and dummy payments
 
 The assistant's main goal is to encourage store visits. When a customer shows
@@ -540,7 +590,8 @@ event is marked `delivery_uncertain` and automatic resend is suppressed to avoid
 duplicate replies. Check that event and Cloud Run logs before manual recovery.
 This is retry protection, not a guarantee of exactly-once delivery. No scheduled
 outbound campaigns, templates, contact-management UI, owner takeover, voice or
-media support is included in this phase. The existing web and owner interfaces
+incoming media support is included in this phase. Verified outbound product photos
+are supported as described above. The existing web and owner interfaces
 continue to work.
 
 Run the complete offline checks (no paid inference or WhatsApp sends):

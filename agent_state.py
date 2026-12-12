@@ -25,6 +25,7 @@ class AgentState(TypedDict, total=False):
     last_visit_submission: dict | None
     last_channel_event: str  # Retry marker for a durable channel task.
     last_channel_reply: str
+    turn_images: list[dict]  # Verified photo attachments for the current completed answer.
 
 
 def _read_sessions(path):

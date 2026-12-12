@@ -9,3 +9,4 @@ google-cloud-firestore>=2.20,<3
 google-cloud-storage>=3,<4
 google-auth>=2.38,<3
 google-cloud-tasks>=2.19,<3
+Pillow>=11,<14

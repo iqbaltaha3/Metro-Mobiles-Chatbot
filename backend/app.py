@@ -21,6 +21,7 @@ from agent_io import use_interaction
 from agent_state import load_state, save_state
 from business_settings import get_settings
 from agent_tools import collect_visit_form, get_available_companies
+from image_store import reply_images
 
 from whatsapp.router import router as whatsapp_router
 
@@ -122,7 +123,10 @@ def public_history(state):
             continue
         text = "".join(part.get("text", "") for part in message.get("parts", []) if not part.get("thought")).strip()
         if text:
-            history.append({"role": "user" if message["role"] == "user" else "assistant", "text": text})
+            entry = {"role": "user" if message["role"] == "user" else "assistant", "text": text}
+            if message.get("role") == "model" and message.get("images"):
+                entry["images"] = message["images"]
+            history.append(entry)
     return history
 
 
@@ -156,7 +160,7 @@ def chat(item: ChatMessage, request: Request):
         try:
             answer = llm.reply(item.message.strip(), session_id=identifier)
             state = load_state(config.AGENT_STATE_FILE, identifier)
-            return {"text": answer, "visit_form": active_form(state)}
+            return {"text": answer, "images": reply_images(state, answer), "visit_form": active_form(state)}
         except HTTPException:
             raise
         except Exception as error:
@@ -218,6 +222,20 @@ def reset_session(request: Request):
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+
+@app.api_route("/api/images/{image_id}", methods=["GET", "HEAD"])
+def product_image(image_id: str, request: Request):
+    from image_store import load_bytes
+    try:
+        data, metadata = load_bytes(image_id)
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(404, "Product photo unavailable.") from None
+    except Exception:
+        raise HTTPException(503, "Product photo temporarily unavailable.") from None
+    return Response(b"" if request.method == "HEAD" else data, media_type=metadata["mime_type"],
+        headers={"Cache-Control": "public, max-age=31536000, immutable", "ETag": '"' + image_id + '"',
+                 "X-Content-Type-Options": "nosniff", "Content-Length": str(len(data))})
 
 
 @app.get("/api/ready")

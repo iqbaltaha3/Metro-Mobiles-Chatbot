@@ -7,6 +7,7 @@ import config
 import llm
 from agent_io import use_interaction
 from agent_state import load_state, save_state
+from image_store import reply_images
 from . import sender, store, tasks, visits
 from .messages import STOP, START, command, format_reply, inside_window
 
@@ -93,7 +94,14 @@ def process(key):
         session_id = 'wa_' + contact_id
         if 'chunks' not in event:
             text = generate_reply(event, contact, session_id)
-            event = store.update_message(key, chunks=format_reply(text), chunk_index=0, delivery_state='ready',
+            state = load_state(config.AGENT_STATE_FILE, session_id)
+            images = reply_images(state, text) if state.get('last_channel_event') == event['id'] else []
+            chunks = format_reply(text)
+            outbox = [{'type': 'text', 'text': part} for part in chunks]
+            source_label = 'Tasveer' if language(event, session_id) == 'hinglish' else 'Photo'
+            outbox.extend({'type': 'image', 'image_id': image['id'],
+                'caption': (image['label'] + '\n' + source_label + ': ' + image['retailer'])[:1024]} for image in images)
+            event = store.update_message(key, chunks=chunks, outbox=outbox, chunk_index=0, delivery_state='ready',
                 allow_opted_out=cmd in STOP)
         if event.get('delivery_state') == 'sending':
             # The previous worker may have stopped after Meta accepted the request.
@@ -102,7 +110,9 @@ def process(key):
             store.finish(key, 'delivery_uncertain', 'Unconfirmed previous send; manual review required.')
             return
         index = event['chunk_index']
-        if index >= len(event['chunks']):
+        # Continue old in-flight text-only events without resetting their send position.
+        outbox = event.get('outbox', [{'type': 'text', 'text': part} for part in event['chunks']])
+        if index >= len(outbox):
             store.finish(key)
             return
         contact = store.read('contacts', contact_id)
@@ -115,7 +125,9 @@ def process(key):
             raise RetryLater('Customer send pacing is active.')
         store.update_message(key, delivery_state='sending')
         try:
-            message_id = sender.send_text(event['sender'], event['chunks'][index])
+            item = outbox[index]
+            message_id = (sender.send_image(event['sender'], item['image_id'], item['caption'])
+                if item['type'] == 'image' else sender.send_text(event['sender'], item['text']))
         except sender.Rejected as error:
             store.update_message(key, delivery_state='ready')
             if error.retryable:
@@ -130,7 +142,7 @@ def process(key):
         sent = event.get('sent_message_ids', []) + [message_id]
         store.patch_contact(contact_id, last_sent_at=time.time())
         store.update_message(key, chunk_index=index + 1, sent_message_ids=sent, delivery_state='ready')
-        if index + 1 < len(event['chunks']):
+        if index + 1 < len(outbox):
             tasks.enqueue({'kind': 'process', 'event_id': key}, f'wa-send-{key}-{index+1}', delay=6)
         else:
             store.finish(key)

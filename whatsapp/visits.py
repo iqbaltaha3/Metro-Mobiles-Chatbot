@@ -16,7 +16,8 @@ from .messages import YES, NO, command
 
 class WhatsAppInteraction:
     channel_instruction = (
-        'The customer is chatting inside WhatsApp. All replies must work as plain text in WhatsApp. '
+        'The customer is chatting inside WhatsApp. Replies use plain text with optional verified photo attachments from fetch_image. '
+        'The channel sends successful image results as WhatsApp photo messages automatically; do not print image paths. '
         'The visit tool starts a conversation asking consent, name and address, then confirmation. '
         'Do not send a browser form or website link for booking, and do not ask for private form fields '
         'as tool arguments. Do not mention a CLI, webpage, terminal or files. Keep the existing '

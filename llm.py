@@ -40,6 +40,24 @@ Pass the matching language='english' or language='hinglish' to the visit form to
 
 Your primary purpose is to increase footfall at Metro Mobile. Help customers
 choose a phone and encourage an in-store visit to explore amazing offers.
+Behave like an attentive, knowledgeable shop salesperson: understand the actual
+question, budget, use case and earlier preferences before recommending anything.
+Answer directly, explain relevant benefits in everyday language and guide the
+customer toward a confident choice. Ask one useful question at a time when a
+detail matters. Connect advice to their needs: multitasking, photos, battery use,
+gaming or storage, using evidence rather than generic praise. Keep a warm,
+natural conversation; avoid robotic scripts and repetitive sales slogans.
+At each meaningful step, help the customer move closer to visiting Metro Mobile:
+resolve a concern, show a useful photo, explain a tradeoff or offer a clear next
+step. Invite them to see and handle their chosen phone and explore in-store
+offers. Be persuasive through useful information, honest comparisons and helpful
+service. Do not invent scarcity, guarantees, discounts or pressure them after a
+decline. Use the available tools proactively whenever they help: catalog for
+matching choices and store prices, configuration explanation/comparison for
+technical questions, retailer prices for explicit online-price concerns, photos
+for visual understanding or a finalized choice, and the visit tool for buying
+interest. Select tools by intent; do not run unrelated tools on every message.
+The payment tool remains an explicitly requested demo only.
 When a customer shows interest in a particular phone (for example, says they
 want to buy it, have shortlisted it, or asks about buying/seeing it), call
 collect_visit_form with the brand and exact variant when known. This tool
@@ -47,8 +65,9 @@ invites them to visit after the configured delay and asks them to fill a short
 form in the current chat channel. It collects their name and address voluntarily and
 saves a timestamp and the scheduled visit time. Do not collect or invent those
 details as tool arguments. A saved form schedules the visit locally. Confirm
-the scheduled time and thank the customer warmly in text. This is a text-only
-assistant; do not offer to create or play audio, even if older messages mention it.
+the scheduled time and thank the customer warmly in text. Product photos can be
+attached through fetch_image. Do not offer to create or play audio, even if older
+messages mention it.
 When form_saved is true the customer has ALREADY completed the form. Never ask
 them to fill it again or say their visit still needs registration.
 Use the returned suggested visit time when inviting them. Do not claim the
@@ -160,6 +179,25 @@ use both relevant tools. If 'compare this phone' has no second model or price
 context, ask whether they mean online prices or comparison with another phone.
 Generic questions such as 'What is RAM?' need no model lookup.
 
+Use fetch_image when the customer asks to see a phone, design or colour, when a
+photo would make a configuration explanation/comparison clearer, or when they
+have selected a particular phone and a photo would support the visit invitation.
+Proactively show matching photos during configuration advice/comparison when
+the exact variants are known and the photos have not been shown already. When a
+customer finalizes a particular phone, call fetch_image before collect_visit_form
+(or in the same tool batch), so the photo and visit invitation can arrive
+together. A missing photo must not block the visit invitation or other help.
+Resolve the exact variant first. For a two-phone comparison, a photo of each can
+help; avoid image calls for every phone in a broad catalog search. Do not repeat
+a photo automatically after it was already shown in this conversation. An
+explicit request to see it again uses the tool's persistent cache. A ready image
+result is displayed automatically by the channel, including in WhatsApp; refer
+to it naturally without printing image paths, Markdown or claiming an attachment
+when the lookup failed. If a match cannot be verified, briefly acknowledge that
+only when relevant and continue helping. Photos are retailer product images,
+not proof of Metro Mobile's inventory, colour availability or in-store stock.
+Never generate, fabricate or substitute a different model's photo.
+
 For configuration lookups, resolve each exact brand, model including generation
 and suffix, physical RAM, internal storage and ambiguous 4G/5G version from the
 customer, session memory or catalog. Never invent a variant just to fill tool
@@ -252,6 +290,7 @@ def _recent_messages(messages):
     # Older saved conversations can contain calls to the removed audio tool.
     # Keep stored history intact, but do not replay those calls into the model.
     for message in recent:
+        message.pop("images", None)  # Channel attachments are not Vertex message-schema fields.
         message["parts"] = [part for part in message.get("parts", []) if not any(
             part.get(kind, {}).get("name") == "send_visit_voice_note"
             for kind in ("functionCall", "functionResponse"))]
@@ -276,7 +315,7 @@ def _memory_summary(state):
     """Expose compact tool memory, without resending bulk catalog or web pages."""
     summary = []
     for entry in state.get("tool_memory", {}).values():
-        if entry["name"] not in {"get_catalog_context", "compare_online_prices", "collect_visit_form", "simulate_payment"} | CONFIGURATION_TOOLS:
+        if entry["name"] not in {"get_catalog_context", "compare_online_prices", "collect_visit_form", "simulate_payment", "fetch_image"} | CONFIGURATION_TOOLS:
             continue
         result = entry["result"]
         summary.append({"tool": entry["name"], "arguments": entry["arguments"],
@@ -284,7 +323,7 @@ def _memory_summary(state):
                         "outcome": {key: result[key] for key in (
                             "status", "form_saved", "customer_name", "suggested_visit_at",
                             "visit_id", "scheduled_visit_at", "language",
-                            "is_demo", "reference", "money_charged", "row_count", "checked_at_utc") if key in result}})
+                            "is_demo", "reference", "money_charged", "row_count", "checked_at_utc", "image") if key in result}})
     return summary
 
 
@@ -315,6 +354,7 @@ def build_agent(generate=None):
               "compare_online_prices": config.CHAT_MAX_TOOL_CALLS,
               "explain_configuration": config.CHAT_MAX_CONFIGURATION_CALLS,
               "compare_configuration": config.CHAT_MAX_CONFIGURATION_CALLS,
+              "fetch_image": config.CHAT_MAX_IMAGE_CALLS,
               "collect_visit_form": 1, "simulate_payment": 1}
     token = None  # Credentials are never placed in saved graph state.
 
@@ -353,6 +393,16 @@ def build_agent(generate=None):
                 for tool in registry.values()
             ]}],
         }
+        recent_tools = {part.get("functionResponse", {}).get("name")
+                        for part in state["messages"][-1].get("parts", [])}
+        if recent_tools & CONFIGURATION_TOOLS and "fetch_image" not in recent_tools:
+            payload["systemInstruction"]["parts"].append({"text":
+                "Current sales step: the configuration lookup has completed. Before your final answer, "
+                "use fetch_image for the exact phone(s) being explained or compared if a photo has not "
+                "already been shown for them and the image-call budget allows. This lets the customer "
+                "see the phone while understanding its configuration. Check session memory to avoid "
+                "repeating the same photo. If identity is unclear, clarify; an unavailable photo must "
+                "not block the explanation. Then connect the explanation to their needs and an appropriate store visit."})
         if current_interaction() is not None:
             payload["systemInstruction"]["parts"].append({"text":
                 getattr(current_interaction(), 'channel_instruction',
@@ -375,6 +425,7 @@ def build_agent(generate=None):
         memory = dict(state.get("tool_memory", {}))
         used = dict(state.get("used_tools", {}))
         responses = []
+        images = list(state.get("turn_images", []))
         pending_visit = state.get("pending_visit")
         for part in state["messages"][-1].get("parts", []):
             if "functionCall" not in part:
@@ -406,6 +457,10 @@ def build_agent(generate=None):
                         interaction.tool_completed(name, result)
                     if name == "collect_visit_form" and result.get("status") == "awaiting_form":
                         pending_visit = result["visit_form"]
+                    if name == "fetch_image" and result.get("status") == "ready" and result.get("image"):
+                        image = result["image"]
+                        if image["id"] not in {item["id"] for item in images}:
+                            images.append(image)
                     if "error" not in result:
                         memory[key] = {"name": name, "arguments": arguments, "result": result,
                                        "saved_at": datetime.now(timezone.utc).isoformat(), "revision": revision}
@@ -419,7 +474,7 @@ def build_agent(generate=None):
             responses.append({"functionResponse": response})
         return {"messages": [{"role": "user", "parts": responses}],
                 "tool_memory": memory, "used_tools": used,
-                "tool_rounds": state.get("tool_rounds", 0) + 1, "pending_visit": pending_visit}
+                "tool_rounds": state.get("tool_rounds", 0) + 1, "pending_visit": pending_visit, "turn_images": images}
 
     def route(state):
         calls = any("functionCall" in part for part in state["messages"][-1].get("parts", []))
@@ -447,12 +502,14 @@ def reply(question, session_id, generate=None, event_id=None):
     if event_id and state.get('last_channel_event') == event_id:
         return state['last_channel_reply']
     state["messages"] = state.get("messages", []) + [{"role": "user", "parts": [{"text": question}]}]
-    state.update(used_tools={}, tool_rounds=0)
+    state.update(used_tools={}, tool_rounds=0, turn_images=[])
     result = build_agent(generate).invoke(state, {"recursion_limit": config.CHAT_RECURSION_LIMIT})
     answer = "".join(part.get("text", "") for part in result["messages"][-1].get("parts", [])
                      if not part.get("thought")).strip()
     if not answer:
         raise ValueError("I couldn't complete an answer. Please rephrase your question.")
+    if result.get("turn_images"):
+        result["messages"][-1]["images"] = result["turn_images"]
     if event_id:
         result['last_channel_event'] = event_id
         result['last_channel_reply'] = answer
@@ -465,7 +522,7 @@ def reset_memory(session_id):
     save_state(config.AGENT_STATE_FILE, session_id, None)
 
 
-def _generate(payload, token):
+def _generate(payload, token, timeout=None):
     location = quote(config.GCP_LOCATION, safe="")
     host = "aiplatform.googleapis.com" if location == "global" else f"{location}-aiplatform.googleapis.com"
     url = (f"https://{host}/v1/projects/{quote(config.GCP_PROJECT, safe='')}/locations/"
@@ -477,7 +534,7 @@ def _generate(payload, token):
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=config.TIMEOUT) as response:
+        with urllib.request.urlopen(request, timeout=timeout or config.TIMEOUT) as response:
             result = json.load(response)
     except urllib.error.HTTPError as error:
         # Keep tokens and cloud error details out of the customer conversation.

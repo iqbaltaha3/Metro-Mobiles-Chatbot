@@ -41,7 +41,7 @@ function textWithLinks(element, text) {
   }
   element.append(document.createTextNode(text.slice(offset)));
 }
-function addMessage(role, text) {
+function addMessage(role, text, images = []) {
   const row = document.createElement('div'); row.className = `message ${role}`;
   if (role === 'assistant') {
     const avatar = document.createElement('span'); avatar.className = 'mini-avatar'; avatar.textContent = 'm.'; row.append(avatar);
@@ -49,7 +49,32 @@ function addMessage(role, text) {
   const body = document.createElement('div'); body.className = 'message-body';
   const label = document.createElement('div'); label.className = 'message-label'; label.textContent = role === 'user' ? 'You' : 'Metro Mobiles';
   const bubble = document.createElement('div'); bubble.className = 'bubble'; textWithLinks(bubble, text);
-  body.append(label, bubble); row.append(body); messages.append(row); scrollToBottom();
+  body.append(label, bubble);
+  if (role === 'assistant' && images.length) {
+    const gallery = document.createElement('div'); gallery.className = 'phone-photos';
+    const seen = new Set();
+    images.forEach(photo => {
+      if (!/^\/api\/images\/[a-f0-9]{64}$/.test(photo.url) || seen.has(photo.id)) return;
+      seen.add(photo.id);
+      const card = document.createElement('figure'); card.className = 'phone-photo';
+      const image = document.createElement('img'); image.src = API_BASE + photo.url; image.alt = photo.alt || photo.label;
+      image.loading = 'lazy'; image.decoding = 'async'; image.referrerPolicy = 'no-referrer';
+      image.addEventListener('load', scrollToBottom, {once: true});
+      image.addEventListener('error', () => { image.hidden = true; }, {once: true});
+      const caption = document.createElement('figcaption');
+      const name = document.createElement('span'); name.textContent = photo.label; caption.append(name);
+      try {
+        const url = new URL(photo.source_url);
+        if (url.protocol === 'https:' && ['amazon.in', 'flipkart.com'].some(domain => url.hostname === domain || url.hostname.endsWith('.' + domain))) {
+          const source = document.createElement('a'); source.href = url.href; source.textContent = `Photo: ${photo.retailer}`;
+          source.target = '_blank'; source.rel = 'noopener noreferrer'; caption.append(source);
+        }
+      } catch {}
+      card.append(image, caption); gallery.append(card);
+    });
+    if (gallery.childElementCount) body.append(gallery);
+  }
+  row.append(body); messages.append(row); scrollToBottom();
 }
 function addVisitForm(event) {
   if (forms.has(event.request_id)) return;
@@ -106,7 +131,7 @@ async function loadSession() {
   sessionToken = data.session_token; localStorage.setItem(SESSION_KEY, sessionToken);
   messages.replaceChildren(); forms.clear(); pendingForm = false;
   addMessage('assistant', data.greeting);
-  data.messages.forEach(message => addMessage(message.role, message.text));
+  data.messages.forEach(message => addMessage(message.role, message.text, message.images || []));
   if (data.visit_form) addVisitForm(data.visit_form);
   busy = false; connected = true; suggestions.hidden = data.messages.length > 0;
   welcome.hidden = data.messages.length > 0;
@@ -118,7 +143,7 @@ async function sendMessage(text) {
   addMessage('user', message); input.value = ''; input.style.height = 'auto'; updateComposer();
   try {
     const data = await api('/api/chat', {method: 'POST', body: JSON.stringify({message})});
-    addMessage('assistant', data.text);
+    addMessage('assistant', data.text, data.images || []);
     if (data.visit_form) addVisitForm(data.visit_form);
   } catch (error) { showNotice(error.message); }
   finally { busy = false; updateComposer(); if (matchMedia('(pointer: fine)').matches && !pendingForm) input.focus(); }

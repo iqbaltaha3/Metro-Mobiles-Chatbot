@@ -6,7 +6,8 @@ let draft = null;
 let page = 0;
 let visits = [];
 let locked = false;
-const PAGE_SIZE = 50;
+const compactCatalog = matchMedia('(max-width: 900px)');
+function catalogPageSize() { return compactCatalog.matches ? 12 : 50; }
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -21,7 +22,7 @@ function showNotice(text = '', error = false) {
 }
 function signInScreen() {
   csrf = ''; activeRows = []; visits = []; draft = null;
-  $('#catalog-body').replaceChildren(); $('#visit-list').replaceChildren(); $('#activity-list').replaceChildren();
+  $('#catalog-body').replaceChildren(); $('#catalog-cards').replaceChildren(); $('#visit-list').replaceChildren(); $('#activity-list').replaceChildren();
   $('#versions').replaceChildren(); $('#dashboard').hidden = true; $('#login-screen').hidden = false;
 }
 async function api(path, options = {}) {
@@ -55,6 +56,7 @@ async function view(name) {
     if (button.dataset.view === name) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   });
+  window.scrollTo({top: 0, left: 0, behavior: 'instant'});
   showNotice();
   try {
     if (name === 'catalog' && !draft) await loadCatalog();
@@ -69,19 +71,52 @@ function filteredRows() {
 }
 function renderTable() {
   const rows = filteredRows();
-  page = Math.min(page, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1));
+  const pageSize = catalogPageSize();
+  page = Math.min(page, Math.max(0, Math.ceil(rows.length / pageSize) - 1));
   const header = node('tr');
   columns.forEach(column => header.append(node('th', column)));
   $('#catalog-head').replaceChildren(header);
   const fragment = document.createDocumentFragment();
-  rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).forEach(row => {
+  rows.slice(page * pageSize, (page + 1) * pageSize).forEach(row => {
     const tr = node('tr'); row.forEach(value => tr.append(node('td', value || '—'))); fragment.append(tr);
   });
   $('#catalog-body').replaceChildren(fragment);
-  $('#catalog-count').textContent = rows.length ? `${page * PAGE_SIZE + 1}–${Math.min((page + 1) * PAGE_SIZE, rows.length)} of ${rows.length} phones` : 'No matching phones';
+  renderCatalogCards(rows.slice(page * pageSize, (page + 1) * pageSize));
+  $('#catalog-count').textContent = rows.length ? `${page * pageSize + 1}–${Math.min((page + 1) * pageSize, rows.length)} of ${rows.length} phones` : 'No matching phones';
   $('#previous').disabled = page === 0;
-  $('#next').disabled = (page + 1) * PAGE_SIZE >= rows.length;
+  $('#next').disabled = (page + 1) * pageSize >= rows.length;
 }
+function renderCatalogCards(rows) {
+  const fragment = document.createDocumentFragment();
+  rows.forEach(row => {
+    const product = Object.fromEntries(columns.map((column, index) => [column, row[index]]));
+    const card = node('article', undefined, 'catalog-phone');
+    const header = node('div', undefined, 'catalog-phone-header');
+    const name = node('div', undefined, 'catalog-phone-name');
+    name.append(node('p', product.company || 'Company not specified'), node('h3', product['model name'] || 'Unnamed model'));
+    const price = node('div', undefined, 'catalog-phone-price');
+    const amount = product['discounted price'];
+    const money = value => value && Number.isFinite(Number(value))
+      ? new Intl.NumberFormat('en-IN', {style: 'currency', currency: 'INR', maximumFractionDigits: 2}).format(Number(value)) : '—';
+    price.append(node('span', 'Selling price'), node('strong', money(amount)));
+    header.append(name, price); card.append(header);
+    const details = node('dl');
+    columns.forEach(column => {
+      if (['company', 'model name', 'discounted price'].includes(column)) return;
+      const entry = node('div', undefined, column === 'accessories if included' ? 'wide' : '');
+      const label = {'ram': 'RAM', 'storage': 'Storage', 'price': 'Listed price', 'accessories if included': 'Accessories', 'category': 'Category'}[column] || column;
+      let value = product[column] || '—';
+      if (column === 'price') value = money(product[column]);
+      else if (['ram', 'storage'].includes(column) && /^\d+$/.test(value)) value += ' GB';
+      entry.append(node('dt', label), node('dd', value)); details.append(entry);
+    });
+    card.append(details); fragment.append(card);
+  });
+  if (!rows.length) fragment.append(node('p', 'No matching phones.', 'empty'));
+  $('#catalog-cards').replaceChildren(fragment);
+}
+compactCatalog.addEventListener('change', () => { page = 0; renderTable(); });
+
 async function loadCatalog() {
   const data = await api('/catalog');
   activeRows = data.rows; columns = data.columns; page = 0;
@@ -119,13 +154,15 @@ async function loadVersions() {
   });
 }
 function bandRow(target, limit = '', value = '', category = false) {
-  const row = node('div', undefined, 'band-row');
-  const amount = node('input'); amount.type = 'number'; amount.min = '1'; amount.max = '10000000'; amount.step = '1'; amount.required = true; amount.value = limit; amount.setAttribute('aria-label', 'Upper price limit in rupees');
+  const row = node('div', undefined, category ? 'band-row category-band' : 'band-row');
+  const amount = node('input'); amount.type = 'number'; amount.min = '1'; amount.max = '10000000'; amount.step = '1'; amount.required = true; amount.value = limit; amount.setAttribute('aria-label', 'Upper price limit in rupees'); amount.inputMode = 'numeric';
   const input = node('input'); input.type = category ? 'text' : 'number'; input.required = true; input.value = value;
   input.setAttribute('aria-label', category ? 'Category label' : 'Discount percent');
-  if (category) input.maxLength = 60; else { input.min = '0'; input.max = '100'; input.step = '.01'; }
+  if (category) input.maxLength = 60; else { input.min = '0'; input.max = '100'; input.step = '.01'; input.inputMode = 'decimal'; }
   const remove = node('button', '×'); remove.type = 'button'; remove.setAttribute('aria-label', 'Remove band'); remove.addEventListener('click', () => row.remove());
-  row.append(amount, input, remove); $(target).append(row);
+  const amountLabel = node('label'); amountLabel.append(node('span', 'Up to ₹'), amount);
+  const valueLabel = node('label'); valueLabel.append(node('span', category ? 'Category' : 'Discount %'), input);
+  row.append(amountLabel, valueLabel, remove); $(target).append(row);
 }
 async function loadSettings() {
   const data = await api('/settings');
@@ -220,8 +257,14 @@ $('#discard').addEventListener('click', async () => { if (locked) return; draft 
 $('#refresh-catalog').addEventListener('click', () => action($('#refresh-catalog'), loadCatalog));
 $('#catalog-search').addEventListener('input', () => { page = 0; renderTable(); });
 $('#visit-search').addEventListener('input', renderVisits);
-$('#previous').addEventListener('click', () => { page--; renderTable(); });
-$('#next').addEventListener('click', () => { page++; renderTable(); });
+function changeCatalogPage(direction) {
+  page += direction; renderTable();
+  const target = compactCatalog.matches ? $('#catalog-cards') : $('.catalog-desktop');
+  target.scrollTop = 0;
+  target.scrollIntoView({block: 'start'});
+}
+$('#previous').addEventListener('click', () => changeCatalogPage(-1));
+$('#next').addEventListener('click', () => changeCatalogPage(1));
 $('#add-discount').addEventListener('click', () => bandRow('#discount-bands'));
 $('#add-category').addEventListener('click', () => bandRow('#category-bands', '', '', true));
 (async () => {

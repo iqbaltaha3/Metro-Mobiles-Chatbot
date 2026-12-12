@@ -78,7 +78,15 @@ function renderTable() {
   $('#catalog-head').replaceChildren(header);
   const fragment = document.createDocumentFragment();
   rows.slice(page * pageSize, (page + 1) * pageSize).forEach(row => {
-    const tr = node('tr'); row.forEach(value => tr.append(node('td', value || '—'))); fragment.append(tr);
+    const tr = node('tr'); row.forEach((value, index) => {
+      const column = columns[index];
+      const cell = node('td', value || '—');
+      if (column === 'model name') cell.className = 'model-cell';
+      if (column === 'discounted price') cell.className = 'selling-cell';
+      if (column === 'price') cell.className = 'listed-cell';
+      if (column === 'category' && value) { cell.replaceChildren(node('span', value, 'category-badge')); }
+      tr.append(cell);
+    }); fragment.append(tr);
   });
   $('#catalog-body').replaceChildren(fragment);
   renderCatalogCards(rows.slice(page * pageSize, (page + 1) * pageSize));
@@ -117,15 +125,24 @@ function renderCatalogCards(rows) {
 }
 compactCatalog.addEventListener('change', () => { page = 0; renderTable(); });
 
+function updateCatalogOverview(data, preview = false) {
+  $('#overview-products').textContent = data.row_count.toLocaleString('en-IN');
+  $('#overview-brands').textContent = data.company_count.toLocaleString('en-IN');
+  $('#overview-status').textContent = preview ? 'Draft' : data.row_count ? 'Live' : 'Empty';
+  $('#overview-status-hint').textContent = preview ? 'Awaiting your review' : data.row_count ? 'Published catalog' : 'No products yet';
+  $('.metric-status').classList.toggle('is-draft', preview);
+}
 async function loadCatalog() {
   const data = await api('/catalog');
   activeRows = data.rows; columns = data.columns; page = 0;
+  updateCatalogOverview(data);
   $('#catalog-meta').textContent = `${data.row_count} products · ${data.company_count} companies · ${data.version}`;
   $('#table-title').textContent = 'Active catalog'; $('#draft-banner').hidden = true; draft = null;
   renderTable(); await loadVersions();
 }
 function showDraft(data) {
   draft = data; activeRows = data.rows; columns = data.columns; page = 0;
+  updateCatalogOverview(data, true);
   $('#catalog-search').value = '';
   $('#draft-banner').hidden = false; $('#reviewed').checked = false; $('#publish').disabled = true;
   $('#table-title').textContent = 'Catalog preview';
@@ -192,7 +209,8 @@ function renderVisits() {
     card.append(node('h2', record.name));
     const when = record.scheduled_visit_at ? new Date(record.scheduled_visit_at).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata'}) + ' IST' : 'No visit time';
     card.append(node('div', [record.interested_company, record.interested_model].filter(Boolean).join(' · ') + '\n' + record.address + '\n' + when, 'details'));
-    card.append(node('span', (record.status || 'visit_scheduled').replaceAll('_', ' '), 'status'));
+    const statusTone = record.status === 'cancelled' ? 'status-cancelled' : record.status === 'visited' ? 'status-visited' : 'status-scheduled';
+    card.append(node('span', (record.status || 'visit_scheduled').replaceAll('_', ' '), 'status ' + statusTone));
     const controls = node('div', undefined, 'actions');
     [['visited', 'Mark visited'], ['cancelled', 'Cancel visit'], ['visit_scheduled', 'Mark scheduled']].forEach(([status, label]) => {
       if (record.status === status) return;

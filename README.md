@@ -218,6 +218,48 @@ Vertex AI inference. Tool results and conversation messages are saved in
 the session state file. Earlier online evidence is historical; a fresh live-price
 request performs new searches, even if the same variant was searched before.
 
+## Explain and compare phone configurations
+
+Two Tavily-backed tools handle technical questions independently of retailer prices:
+
+- `explain_configuration(company, model, ram, storage, network="", focus="")`
+  researches one exact variant so the agent can explain its RAM, storage,
+  processor, display, camera, battery, charging and network simply.
+- `compare_configuration(phone_one, phone_two, focus="")` applies the same
+  search/extraction procedure separately to two exact variants, then supplies
+  labelled evidence for a technical comparison. Each phone requires `company`,
+  `model`, physical `ram` and internal `storage` in GB, with optional `network`.
+
+For example, ask “Explain Samsung Galaxy M17 6GB/128GB 5G configuration” or
+“Compare the configuration of Samsung Galaxy M17 6/128 5G and Moto G35 8/128 5G
+for multitasking.” Unknown variants are clarified using conversation/catalog
+context rather than guessed. Different RAM/storage variants of the same model
+can also be compared.
+
+Both tools use the existing `TAVILY_API_KEY`, [Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search)
+and [Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract).
+They search technical sources beyond the retailers, request page evidence and
+instruct the agent to prefer manufacturer India pages. Retrieved pages must
+support the exact model, region, network and RAM/storage combination; snippets,
+search terms and requested variants alone do not verify specifications. Missing
+or conflicting details remain unverified. Virtual RAM is not added to physical
+RAM, and hardware numbers alone do not establish camera quality or battery life.
+The agent explains supported differences in English/Hinglish paragraphs with
+source URLs. These tools work in both the browser and WhatsApp channels.
+
+“A vs B” routes to configuration comparison. Explicit Amazon/Flipkart selling-price
+requests use `compare_online_prices`; Metro Mobile's own prices use the catalog.
+When both technical and retailer-price comparisons are requested, the agent can
+use both tools. A vague one-phone “compare this” request is clarified when context
+does not establish the comparison intent. Incidental prices in configuration
+pages are ignored.
+
+`CHAT_MAX_CONFIGURATION_CALLS` bounds the combined new tool calls per turn.
+`CONFIGURATION_MAX_RESULTS` and `CONFIGURATION_MAX_PAGES` bound sources and page
+extractions per phone. Both comparison lookups run concurrently and preserve
+partial failures. Tool results are remembered; old page text is omitted from
+later model prompts, retaining variant context and compact tool history.
+
 ## Store visits, customer forms and dummy payments
 
 The assistant's main goal is to encourage store visits. When a customer shows

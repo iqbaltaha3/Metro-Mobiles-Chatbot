@@ -53,6 +53,9 @@ SESSION_LEASE_SECONDS = int(os.getenv("SESSION_LEASE_SECONDS", "600"))
 
 # Online comparisons: add TAVILY_API_KEY to .env.
 CHAT_MAX_TOOL_CALLS = 2  # Maximum phone variants searched for one question.
+CHAT_MAX_CONFIGURATION_CALLS = 2  # Combined explanation/comparison tool calls per question.
+CONFIGURATION_MAX_RESULTS = 3  # Specification sources per phone, separate from retailer searches.
+CONFIGURATION_MAX_PAGES = 2  # Missing/truncated specification pages extracted per phone.
 INTERNET_TIMEOUT = 30
 INTERNET_MAX_RESULTS = 3  # Per retailer.
 INTERNET_MAX_PAGES = 2  # Pages fetched per retailer after searching.

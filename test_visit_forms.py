@@ -90,6 +90,7 @@ class VisitFormTests(unittest.TestCase):
 
     def test_registry_contains_only_remaining_tools(self):
         self.assertEqual({tool.name for tool in agent_tools.get_agent_tools()}, {
+            "explain_configuration", "compare_configuration",
             "get_catalog_context", "compare_online_prices", "collect_visit_form", "simulate_payment"})
 
     def test_old_audio_tool_history_is_not_replayed_or_deleted(self):

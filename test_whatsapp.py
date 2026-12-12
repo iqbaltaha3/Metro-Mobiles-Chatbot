@@ -169,6 +169,10 @@ class WhatsAppTests(unittest.TestCase):
             self.turn('STOP')
         self.assertIn('Mainne', self.send.call_args.args[1])
 
+    def test_hinglish_stop_command_without_history(self):
+        self.turn('band karo')
+        self.assertIn('Mainne', self.send.call_args.args[1])
+
     def test_every_chunk_is_delivered_without_repeating_inference(self):
         event = self.event('Show all phones')
         answer = '\n\n'.join('Phone ' + str(i) + ' costs ₹12345.' for i in range(400))

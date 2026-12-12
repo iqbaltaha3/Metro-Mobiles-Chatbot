@@ -19,6 +19,8 @@ class RetryLater(Exception):
 
 
 def language(event, session_id):
+    if command(event['text']) == 'band karo':
+        return 'hinglish'
     history = load_state(config.AGENT_STATE_FILE, session_id).get('messages', [])
     if event['text'] and command(event['text']) not in STOP | START:
         history = history + [{'role': 'user', 'parts': [{'text': event['text']}]}]
